@@ -41,6 +41,8 @@ export interface YtVideo {
   id: string;
   title: string;
   channelTitle: string;
+  channelId?: string;
+  channelAvatar?: string;
   thumbnail: string;
   duration?: string;
   views?: string;
@@ -55,6 +57,8 @@ export interface WatchRecord {
   id: string;
   title: string;
   channelTitle: string;
+  channelId?: string;
+  channelAvatar?: string;
   thumbnail: string;
   watchedSeconds: number;
   durationSeconds?: number;
@@ -63,6 +67,27 @@ export interface WatchRecord {
   duration?: string;
   timeAgo?: string;
   isLive?: boolean;
+}
+
+// Dedicated Official Red YouTube Shorts Logo SVG
+export function YouTubeShortsIcon({ size = 20, className = "" }: { size?: number; className?: string }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={`yt-tv-shorts-red-logo ${className}`}
+      style={{ display: "inline-block", verticalAlign: "middle", flexShrink: 0 }}
+    >
+      <path
+        d="M17.77 10.32c-.77-.32-1.2-.5-1.2-.5L18 8.6c1.8-1 2.42-3.24 1.42-5.04-1-1.8-3.24-2.42-5.04-1.42L6.14 6.77C4.68 7.55 3.75 9.09 3.75 10.74c0 1.9 1.13 3.6 2.87 4.31.2.09 1.2.5 1.2.5L6.6 16.79c-1.8 1-2.42 3.24-1.42 5.04 1 1.8 3.24 2.42 5.04 1.42l8.24-4.63c1.46-.78 2.39-2.32 2.39-3.97 0-1.9-1.13-3.6-2.88-4.33zM10 14.5v-5l4.5 2.5-4.5 2.5z"
+        fill="#FF0000"
+      />
+      <polygon points="10,9.5 14.8,12 10,14.5" fill="#FFFFFF" />
+    </svg>
+  );
 }
 
 // ISO 8601 Duration Parser (e.g. PT14M32S -> "14:32", PT1H2M3S -> "1:02:03")
@@ -234,6 +259,60 @@ export default function YouTubeTV() {
   const loadMoreShortsTriggerRef = useRef<HTMLDivElement | null>(null);
   const seenVideoIdsRef = useRef<Set<string>>(new Set());
   const refreshCounterRef = useRef<number>(0);
+  const affinityQueryIndexRef = useRef<number>(0);
+  const queryPageTokensRef = useRef<Record<string, string>>({});
+
+  // Channel Avatar Image Cache (channelId -> avatarUrl)
+  const [channelAvatars, setChannelAvatars] = useState<Record<string, string>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem("aura_yt_channel_avatars") || "{}");
+    } catch {
+      return {};
+    }
+  });
+  const channelAvatarCacheRef = useRef<Record<string, string>>({});
+
+  // Fetch real channel avatar logos from YouTube Data API (up to 50 at once)
+  const fetchChannelAvatars = async (channelIds: string[]) => {
+    if (!channelIds || channelIds.length === 0) return;
+    const missing = Array.from(new Set(channelIds)).filter(
+      (id) => id && !channelAvatarCacheRef.current[id] && !channelAvatars[id]
+    );
+    if (missing.length === 0) return;
+
+    try {
+      const chunk = missing.slice(0, 50);
+      const url = `https://www.googleapis.com/youtube/v3/channels?part=snippet&id=${chunk.join(",")}&key=${YOUTUBE_API_KEY}`;
+      const res = await fetch(url);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.items) {
+        const newMap: Record<string, string> = {};
+        data.items.forEach((c: any) => {
+          const avatarUrl =
+            c.snippet?.thumbnails?.default?.url ||
+            c.snippet?.thumbnails?.medium?.url ||
+            c.snippet?.thumbnails?.high?.url;
+          if (avatarUrl) {
+            newMap[c.id] = avatarUrl;
+            channelAvatarCacheRef.current[c.id] = avatarUrl;
+          }
+        });
+
+        if (Object.keys(newMap).length > 0) {
+          setChannelAvatars((prev) => {
+            const updated = { ...prev, ...newMap };
+            try {
+              localStorage.setItem("aura_yt_channel_avatars", JSON.stringify(updated));
+            } catch {}
+            return updated;
+          });
+        }
+      }
+    } catch (err) {
+      console.warn("Fetch channel avatars error:", err);
+    }
+  };
 
   const triggerToast = (msg: string) => {
     setToastMessage(msg);
@@ -255,7 +334,7 @@ export default function YouTubeTV() {
   }, []);
 
   // ---------------------------------------------------------------------------
-  // BATCH HYDRATION HELPER (Ensures every single video has Duration & Live status)
+  // BATCH HYDRATION HELPER (Ensures Duration, Live status & Channel Logos)
   // ---------------------------------------------------------------------------
   const hydrateVideoBatch = async (videoIds: string[]): Promise<YtVideo[]> => {
     if (!videoIds || videoIds.length === 0) return [];
@@ -266,6 +345,11 @@ export default function YouTubeTV() {
       if (!res.ok) return [];
       const data = await res.json();
       if (!data || !data.items) return [];
+
+      const chIds = data.items.map((i: any) => i.snippet?.channelId).filter(Boolean);
+      if (chIds.length > 0) {
+        fetchChannelAvatars(chIds);
+      }
 
       return data.items.map((item: any) => {
         const isLive =
@@ -288,10 +372,15 @@ export default function YouTubeTV() {
           ? Math.min(100, Math.round((watchedRec.watchedSeconds / durationSec) * 100))
           : 0;
 
+        const chId = item.snippet?.channelId || "";
+        const chAvatar = channelAvatars[chId] || channelAvatarCacheRef.current[chId] || "";
+
         return {
           id: item.id,
           title: item.snippet?.title || "Video",
           channelTitle: item.snippet?.channelTitle || "Creator",
+          channelId: chId,
+          channelAvatar: chAvatar,
           thumbnail:
             item.snippet?.thumbnails?.maxres?.url ||
             item.snippet?.thumbnails?.high?.url ||
@@ -420,13 +509,34 @@ export default function YouTubeTV() {
     const primaryTopic = topBigrams[0] || (topKeywords.length > 0 ? topKeywords.slice(0, 2).join(" ") : "");
     const secondaryTopic = topBigrams[1] || (topKeywords.length > 2 ? topKeywords.slice(2, 4).join(" ") : "");
 
+    // Build the query pool for "similar content till infinity"
+    const affinityQueries: string[] = [];
+    if (primaryChannel) affinityQueries.push(primaryChannel);
+    if (primaryTopic) affinityQueries.push(primaryTopic);
+    if (secondaryChannel) affinityQueries.push(secondaryChannel);
+    if (secondaryTopic) affinityQueries.push(secondaryTopic);
+    if (primaryChannel && primaryTopic) affinityQueries.push(`${primaryChannel} ${primaryTopic}`);
+    if (primaryTopic) {
+      affinityQueries.push(`${primaryTopic} new`);
+      affinityQueries.push(`${primaryTopic} documentary`);
+      affinityQueries.push(`${primaryTopic} highlights`);
+    }
+    topKeywords.slice(0, 4).forEach((kw) => {
+      affinityQueries.push(`${kw} 4K`);
+    });
+    // Add discovery seeds to ensure a continuous pool of queries
+    DYNAMIC_DISCOVERY_SEEDS.forEach((seed) => {
+      if (affinityQueries.length < 15) affinityQueries.push(seed);
+    });
+
     return {
       primaryChannel,
       secondaryChannel,
       primaryTopic,
       secondaryTopic,
       topChannels,
-      topKeywords
+      topKeywords,
+      affinityQueries
     };
   };
 
@@ -494,13 +604,13 @@ export default function YouTubeTV() {
   };
 
   // ---------------------------------------------------------------------------
-  // DYNAMIC HOME FEED BUILDER (Personalized on Load + Fresh Discoveries)
+  // DYNAMIC HOME FEED BUILDER (20 Similar Videos Directly Based on Watch Habits)
   // ---------------------------------------------------------------------------
   const fetchDynamicHomeFeed = async (isInitial = false) => {
     if (isInitial) setIsRefreshing(true);
 
     const affinities = deriveWatchAffinities(watchRecords);
-    const { primaryChannel, primaryTopic, secondaryTopic } = affinities;
+    const { primaryChannel, primaryTopic, affinityQueries } = affinities;
     setTopWatchedChannel(primaryChannel);
     setWatchtimeTopic(primaryTopic);
 
@@ -510,108 +620,62 @@ export default function YouTubeTV() {
 
     try {
       refreshCounterRef.current += 1;
+      affinityQueryIndexRef.current = 0;
+      queryPageTokensRef.current = {};
+
       const count = refreshCounterRef.current;
-
-      const seedA = primaryChannel
-        ? primaryChannel
-        : DYNAMIC_DISCOVERY_SEEDS[(count * 2) % DYNAMIC_DISCOVERY_SEEDS.length];
-
-      const seedB = primaryTopic
-        ? primaryTopic
-        : DYNAMIC_DISCOVERY_SEEDS[(count * 2 + 1) % DYNAMIC_DISCOVERY_SEEDS.length];
-
       const orderOptions = ["relevance", "date", "viewCount", "rating"];
-      const orderA = orderOptions[count % orderOptions.length];
-      const orderB = orderOptions[(count + 1) % orderOptions.length];
+      const order = orderOptions[count % orderOptions.length];
 
-      const urlA = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=16&q=${encodeURIComponent(
-        seedA
-      )}&order=${orderA}&type=video&key=${YOUTUBE_API_KEY}`;
+      // Query top 2 affinity seeds for exactly 20 similar videos
+      const queryA = affinityQueries[0] || DYNAMIC_DISCOVERY_SEEDS[0];
+      const queryB = affinityQueries[1] || DYNAMIC_DISCOVERY_SEEDS[1];
 
-      const urlB = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=16&q=${encodeURIComponent(
-        seedB
-      )}&order=${orderB}&type=video&key=${YOUTUBE_API_KEY}`;
+      const urlA = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=15&q=${encodeURIComponent(
+        queryA
+      )}&order=${order}&type=video&key=${YOUTUBE_API_KEY}`;
 
-      const popularUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics,liveStreamingDetails&chart=mostPopular&regionCode=US&maxResults=20&key=${YOUTUBE_API_KEY}`;
+      const urlB = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=15&q=${encodeURIComponent(
+        queryB
+      )}&order=${order}&type=video&key=${YOUTUBE_API_KEY}`;
 
-      const [resA, resB, resPop] = await Promise.allSettled([
+      const [resA, resB] = await Promise.allSettled([
         fetch(urlA).then((r) => (r.ok ? r.json() : null)),
-        fetch(urlB).then((r) => (r.ok ? r.json() : null)),
-        fetch(popularUrl).then((r) => (r.ok ? r.json() : null))
+        fetch(urlB).then((r) => (r.ok ? r.json() : null))
       ]);
+
+      if (resA.status === "fulfilled" && resA.value?.nextPageToken) {
+        queryPageTokensRef.current[queryA] = resA.value.nextPageToken;
+      }
+      if (resB.status === "fulfilled" && resB.value?.nextPageToken) {
+        queryPageTokensRef.current[queryB] = resB.value.nextPageToken;
+      }
 
       const idsA = resA.status === "fulfilled" && resA.value?.items ? resA.value.items.map((i: any) => i.id?.videoId).filter(Boolean) : [];
       const idsB = resB.status === "fulfilled" && resB.value?.items ? resB.value.items.map((i: any) => i.id?.videoId).filter(Boolean) : [];
 
-      let popVideos: YtVideo[] = [];
-      if (resPop.status === "fulfilled" && resPop.value?.items) {
-        popVideos = resPop.value.items.map((item: any) => {
-          const isLive =
-            item.snippet?.liveBroadcastContent === "live" ||
-            item.contentDetails?.duration === "P0D" ||
-            item.contentDetails?.duration === "PT0S" ||
-            (item.liveStreamingDetails && !item.liveStreamingDetails.actualEndTime);
-
-          return {
-            id: item.id,
-            title: item.snippet?.title || "Video",
-            channelTitle: item.snippet?.channelTitle || "Creator",
-            thumbnail:
-              item.snippet?.thumbnails?.maxres?.url ||
-              item.snippet?.thumbnails?.high?.url ||
-              item.snippet?.thumbnails?.medium?.url ||
-              `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`,
-            duration: isLive ? "" : formatDuration(item.contentDetails?.duration) || "14:20",
-            views: isLive
-              ? `${formatViews(item.liveStreamingDetails?.concurrentViewers || item.statistics?.viewCount)} watching`
-              : formatViews(item.statistics?.viewCount),
-            timeAgo: formatTimeAgo(item.snippet?.publishedAt),
-            isLive
-          };
-        });
-        if (resPop.value.nextPageToken) {
-          setFeedPageToken(resPop.value.nextPageToken);
-        }
+      // Interleave candidates
+      const combinedCandidates: string[] = [];
+      const maxLen = Math.max(idsA.length, idsB.length);
+      for (let i = 0; i < maxLen; i++) {
+        if (idsA[i]) combinedCandidates.push(idsA[i]);
+        if (idsB[i]) combinedCandidates.push(idsB[i]);
       }
 
-      // Hydrate affinity search candidates
-      const affinityIds = Array.from(new Set([...idsA, ...idsB]));
-      const hydratedAffinities = await hydrateVideoBatch(affinityIds);
+      // Filter duplicates
+      const uniqueIds = Array.from(new Set(combinedCandidates)).slice(0, 20);
+      uniqueIds.forEach((id) => seenVideoIdsRef.current.add(id));
 
-      // Populate Watch Time Algorithm shelf with top personalized results
-      if (hydratedAffinities.length > 0) {
-        setWatchtimeSuggestions(hydratedAffinities.slice(0, 10));
-      } else {
-        setWatchtimeSuggestions(popVideos.slice(0, 8));
-      }
+      const hydrated20 = await hydrateVideoBatch(uniqueIds);
 
-      // Interleave personalized affinity videos first, followed by popular videos
-      const interleavedFeed: YtVideo[] = [];
-      const seen = new Set<string>();
-
-      hydratedAffinities.forEach((v) => {
-        if (!seen.has(v.id)) {
-          seen.add(v.id);
-          seenVideoIdsRef.current.add(v.id);
-          interleavedFeed.push(v);
-        }
-      });
-
-      popVideos.forEach((v) => {
-        if (!seen.has(v.id)) {
-          seen.add(v.id);
-          seenVideoIdsRef.current.add(v.id);
-          interleavedFeed.push(v);
-        }
-      });
-
-      if (interleavedFeed.length > 0) {
-        setHomeFeed(interleavedFeed);
-        setHeroVideo(interleavedFeed[0]);
+      if (hydrated20.length > 0) {
+        setHomeFeed(hydrated20);
+        setWatchtimeSuggestions(hydrated20.slice(0, 8));
+        setHeroVideo(hydrated20[0]);
       }
 
       if (isInitial) {
-        triggerToast("YouTube TV Feed loaded with Live videos & durations");
+        triggerToast(`✨ Recommended 20 similar videos (${primaryTopic ? `#${primaryTopic}` : primaryChannel || "curated"})`);
       }
     } catch (err) {
       console.warn("Dynamic home feed fetch error:", err);
@@ -625,42 +689,50 @@ export default function YouTubeTV() {
   }, []);
 
   // ---------------------------------------------------------------------------
-  // INFINITE SCROLL LOADER (Algorithmic & Fresh Expansion)
+  // INFINITE SCROLL LOADER (Similar Content Till Infinity, 20 at a Time)
   // ---------------------------------------------------------------------------
   const loadMoreFeed = async () => {
     if (isLoadingMore) return;
     setIsLoadingMore(true);
 
     try {
-      refreshCounterRef.current += 1;
-      const count = refreshCounterRef.current;
+      affinityQueryIndexRef.current += 1;
       const affinities = deriveWatchAffinities(watchRecords);
-      const { primaryChannel, primaryTopic, secondaryTopic } = affinities;
+      const { affinityQueries } = affinities;
 
-      const query = secondaryTopic || primaryTopic || primaryChannel || DYNAMIC_DISCOVERY_SEEDS[count % DYNAMIC_DISCOVERY_SEEDS.length];
+      const query = affinityQueries[affinityQueryIndexRef.current % affinityQueries.length];
+      const pageToken = queryPageTokensRef.current[query] || "";
+
+      const count = affinityQueryIndexRef.current;
       const orderOptions = ["relevance", "date", "viewCount", "rating"];
       const order = orderOptions[count % orderOptions.length];
 
-      const searchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=20&q=${encodeURIComponent(
+      const searchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=25&q=${encodeURIComponent(
         query
-      )}&order=${order}&type=video&key=${YOUTUBE_API_KEY}`;
+      )}&order=${order}&pageToken=${pageToken}&type=video&key=${YOUTUBE_API_KEY}`;
 
       const sRes = await fetch(searchUrl);
       if (sRes.ok) {
         const sData = await sRes.json();
         if (sData && sData.items) {
+          if (sData.nextPageToken) {
+            queryPageTokensRef.current[query] = sData.nextPageToken;
+          }
           const ids = sData.items.map((i: any) => i.id?.videoId).filter(Boolean);
           const currentIds = new Set(homeFeed.map((v) => v.id));
-          const uniqueIds = ids.filter((id: string) => !currentIds.has(id));
-          const hydrated = await hydrateVideoBatch(uniqueIds);
+          const freshUniqueIds = ids.filter((id: string) => !currentIds.has(id) && !seenVideoIdsRef.current.has(id));
+
+          const toAdd = (freshUniqueIds.length >= 10 ? freshUniqueIds : ids.filter((id: string) => !currentIds.has(id))).slice(0, 20);
+          toAdd.forEach((id: string) => seenVideoIdsRef.current.add(id));
+
+          const hydrated = await hydrateVideoBatch(toAdd);
 
           setHomeFeed((prev) => {
-            const existingIds = new Set(prev.map((v) => v.id));
-            const filtered = hydrated.filter((v) => !existingIds.has(v.id));
-            filtered.forEach((v) => seenVideoIdsRef.current.add(v.id));
+            const existing = new Set(prev.map((v) => v.id));
+            const filtered = hydrated.filter((v) => !existing.has(v.id));
             return [...prev, ...filtered];
           });
-          triggerToast(`Loaded +${hydrated.length} more videos`);
+          triggerToast(`✨ +${hydrated.length} similar videos loaded (${query})`);
         }
       }
     } catch (err) {
@@ -720,7 +792,8 @@ export default function YouTubeTV() {
   };
 
   // ---------------------------------------------------------------------------
-  // REFRESH FEED (Guaranteed 100% NEW Personalized & Discovery Videos)
+  // ---------------------------------------------------------------------------
+  // REFRESH FEED (Guaranteed 20 Fresh Similar Videos from Affinity Pool)
   // ---------------------------------------------------------------------------
   const handleRefreshFeed = async () => {
     setIsRefreshing(true);
@@ -728,7 +801,7 @@ export default function YouTubeTV() {
     const count = refreshCounterRef.current;
 
     const affinities = deriveWatchAffinities(watchRecords);
-    const { primaryChannel, primaryTopic, secondaryTopic, topChannels } = affinities;
+    const { primaryChannel, primaryTopic, affinityQueries } = affinities;
 
     setTopWatchedChannel(primaryChannel);
     setWatchtimeTopic(primaryTopic);
@@ -737,56 +810,50 @@ export default function YouTubeTV() {
     fetchLiveStreams();
 
     triggerToast(
-      `✨ Refreshing algorithm: new videos for ${primaryTopic ? `#${primaryTopic}` : primaryChannel ? primaryChannel : "you"}...`
+      `✨ Refreshing algorithm: 20 fresh similar videos for ${primaryTopic ? `#${primaryTopic}` : primaryChannel ? primaryChannel : "you"}...`
     );
 
     try {
-      // Pick 3 diverse seeds tailored to user affinities or rotating discoveries
-      const seedA = primaryChannel
-        ? `${primaryChannel} ${count % 2 === 0 ? "new" : ""}`.trim()
-        : DYNAMIC_DISCOVERY_SEEDS[(count * 3) % DYNAMIC_DISCOVERY_SEEDS.length];
+      affinityQueryIndexRef.current = 0;
+      queryPageTokensRef.current = {};
 
-      const seedB = primaryTopic
-        ? `${primaryTopic} ${count % 2 === 1 ? "latest" : ""}`.trim()
-        : DYNAMIC_DISCOVERY_SEEDS[(count * 3 + 1) % DYNAMIC_DISCOVERY_SEEDS.length];
+      const seedIdxA = (count * 2) % affinityQueries.length;
+      const seedIdxB = (count * 2 + 1) % affinityQueries.length;
+      const seedA = affinityQueries[seedIdxA];
+      const seedB = affinityQueries[seedIdxB];
 
-      const seedC = secondaryTopic || (topChannels[1] ? topChannels[1] : DYNAMIC_DISCOVERY_SEEDS[(count * 3 + 2) % DYNAMIC_DISCOVERY_SEEDS.length]);
-
-      // Rotate search ordering to prevent YouTube from returning identical rank
       const orderOptions = ["relevance", "date", "viewCount", "rating"];
-      const orderA = orderOptions[count % orderOptions.length];
-      const orderB = orderOptions[(count + 1) % orderOptions.length];
-      const orderC = orderOptions[(count + 2) % orderOptions.length];
+      const order = orderOptions[count % orderOptions.length];
 
-      const urlA = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=16&q=${encodeURIComponent(
+      const urlA = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=15&q=${encodeURIComponent(
         seedA
-      )}&order=${orderA}&type=video&key=${YOUTUBE_API_KEY}`;
+      )}&order=${order}&type=video&key=${YOUTUBE_API_KEY}`;
 
-      const urlB = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=16&q=${encodeURIComponent(
+      const urlB = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=15&q=${encodeURIComponent(
         seedB
-      )}&order=${orderB}&type=video&key=${YOUTUBE_API_KEY}`;
+      )}&order=${order}&type=video&key=${YOUTUBE_API_KEY}`;
 
-      const urlC = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=16&q=${encodeURIComponent(
-        seedC
-      )}&order=${orderC}&type=video&key=${YOUTUBE_API_KEY}`;
-
-      const [resA, resB, resC] = await Promise.allSettled([
+      const [resA, resB] = await Promise.allSettled([
         fetch(urlA).then((r) => (r.ok ? r.json() : null)),
-        fetch(urlB).then((r) => (r.ok ? r.json() : null)),
-        fetch(urlC).then((r) => (r.ok ? r.json() : null))
+        fetch(urlB).then((r) => (r.ok ? r.json() : null))
       ]);
+
+      if (resA.status === "fulfilled" && resA.value?.nextPageToken) {
+        queryPageTokensRef.current[seedA] = resA.value.nextPageToken;
+      }
+      if (resB.status === "fulfilled" && resB.value?.nextPageToken) {
+        queryPageTokensRef.current[seedB] = resB.value.nextPageToken;
+      }
 
       const listA: string[] = resA.status === "fulfilled" && resA.value?.items ? resA.value.items.map((i: any) => i.id?.videoId).filter(Boolean) : [];
       const listB: string[] = resB.status === "fulfilled" && resB.value?.items ? resB.value.items.map((i: any) => i.id?.videoId).filter(Boolean) : [];
-      const listC: string[] = resC.status === "fulfilled" && resC.value?.items ? resC.value.items.map((i: any) => i.id?.videoId).filter(Boolean) : [];
 
-      // Interleave results so the feed has a rich blend of creator, topic, and discovery
+      // Interleave results so the feed has an organic blend of similar topics
       const combinedCandidates: string[] = [];
-      const maxLen = Math.max(listA.length, listB.length, listC.length);
+      const maxLen = Math.max(listA.length, listB.length);
       for (let i = 0; i < maxLen; i++) {
         if (listA[i]) combinedCandidates.push(listA[i]);
         if (listB[i]) combinedCandidates.push(listB[i]);
-        if (listC[i]) combinedCandidates.push(listC[i]);
       }
 
       // Deduplicate: filter out current feed videos to guarantee BRAND NEW recommendations
@@ -796,7 +863,7 @@ export default function YouTubeTV() {
       );
 
       // If strict filter is too aggressive, allow non-currentIds
-      if (newCandidateIds.length < 12) {
+      if (newCandidateIds.length < 10) {
         newCandidateIds = combinedCandidates.filter((id) => !currentIds.has(id));
       }
 
@@ -805,23 +872,23 @@ export default function YouTubeTV() {
         newCandidateIds = combinedCandidates;
       }
 
-      // Mark as seen
-      newCandidateIds.forEach((id) => seenVideoIdsRef.current.add(id));
+      const unique20 = Array.from(new Set(newCandidateIds)).slice(0, 20);
+      unique20.forEach((id) => seenVideoIdsRef.current.add(id));
 
-      const freshHydrated = await hydrateVideoBatch(newCandidateIds.slice(0, 30));
+      const freshHydrated = await hydrateVideoBatch(unique20);
 
       if (freshHydrated.length > 0) {
         // Update the Watch Time Algorithm shelf with top personalized recommendations
-        setWatchtimeSuggestions(freshHydrated.slice(0, 10));
+        setWatchtimeSuggestions(freshHydrated.slice(0, 8));
 
-        // Update the main Home Feed: brand new recommendations right at the front!
+        // Update the main Home Feed: 20 brand new similar recommendations right at the front!
         setHomeFeed(freshHydrated);
 
         // Update hero video banner
         setHeroVideo(freshHydrated[0]);
 
         triggerToast(
-          `✨ Suggested ${freshHydrated.length} new videos based on ${primaryTopic ? `#${primaryTopic}` : primaryChannel ? primaryChannel : "your watch preferences"}`
+          `✨ Suggested ${freshHydrated.length} fresh similar videos (${primaryTopic ? `#${primaryTopic}` : primaryChannel || "curated"})`
         );
       }
     } catch (err) {
@@ -1221,7 +1288,7 @@ export default function YouTubeTV() {
         <nav className="yt-tv-nav">
           {[
             { label: "Home", icon: Home },
-            { label: "Shorts", icon: Film },
+            { label: "Shorts", icon: YouTubeShortsIcon },
             { label: "Live", icon: Radio },
             { label: "History", icon: History },
             { label: "Liked", icon: Heart },
@@ -1329,7 +1396,7 @@ export default function YouTubeTV() {
             onClick={() => handleFormatSelect(label, id)}
           >
             {label === "Live Now" && <Radio size={14} color="#ff3b47" />}
-            {label === "Shorts" && <Film size={14} />}
+            {label === "Shorts" && <YouTubeShortsIcon size={16} />}
             {label === "Gaming" && <ListVideo size={14} />}
             {label === "Music" && <Music2 size={14} />}
             {label}
@@ -1421,14 +1488,31 @@ export default function YouTubeTV() {
                   </div>
                   <div className="yt-tv-card-meta">
                     <div className="yt-tv-avatar-circle">
-                      {(video.channelTitle || "Y")[0].toUpperCase()}
+                      {channelAvatars[video.channelId || ""] || video.channelAvatar ? (
+                        <img
+                          className="yt-tv-avatar-img"
+                          src={channelAvatars[video.channelId || ""] || video.channelAvatar}
+                          alt={video.channelTitle}
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).style.display = "none";
+                          }}
+                        />
+                      ) : (
+                        (video.channelTitle || "Y")[0].toUpperCase()
+                      )}
                     </div>
                     <div className="yt-tv-meta-body">
-                      <strong>{video.title}</strong>
-                      <span>{video.channelTitle}</span>
-                      <span>
-                        {video.views} {video.timeAgo ? `· ${video.timeAgo}` : ""}
-                      </span>
+                      <h3 className="yt-tv-video-title">{video.title}</h3>
+                      <div className="yt-tv-channel-name">{video.channelTitle}</div>
+                      <div className="yt-tv-meta-details">
+                        <span className="yt-tv-views">{video.views || (video.isLive ? "Live now" : "Video")}</span>
+                        {video.timeAgo && (
+                          <>
+                            <span className="yt-tv-dot-separator">•</span>
+                            <span className="yt-tv-time-ago">{video.timeAgo}</span>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </button>
@@ -1475,12 +1559,25 @@ export default function YouTubeTV() {
                   </div>
                   <div className="yt-tv-card-meta">
                     <div className="yt-tv-avatar-circle" style={{ background: "linear-gradient(135deg, #cc0000, #400000)" }}>
-                      {(video.channelTitle || "L")[0].toUpperCase()}
+                      {channelAvatars[video.channelId || ""] || video.channelAvatar ? (
+                        <img
+                          className="yt-tv-avatar-img"
+                          src={channelAvatars[video.channelId || ""] || video.channelAvatar}
+                          alt={video.channelTitle}
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).style.display = "none";
+                          }}
+                        />
+                      ) : (
+                        (video.channelTitle || "L")[0].toUpperCase()
+                      )}
                     </div>
                     <div className="yt-tv-meta-body">
-                      <strong>{video.title}</strong>
-                      <span>{video.channelTitle}</span>
-                      <span style={{ color: "#ff525d", fontWeight: 600 }}>{video.views}</span>
+                      <h3 className="yt-tv-video-title">{video.title}</h3>
+                      <div className="yt-tv-channel-name">{video.channelTitle}</div>
+                      <div className="yt-tv-meta-details">
+                        <span className="yt-tv-views" style={{ color: "#ff525d", fontWeight: 600 }}>{video.views}</span>
+                      </div>
                     </div>
                   </div>
                 </button>
@@ -1507,7 +1604,7 @@ export default function YouTubeTV() {
               </button>
             </div>
             <div className="yt-tv-card-row">
-              {liveVideos.slice(0, 4).map((video, idx) => (
+              {liveVideos.slice(0, 3).map((video, idx) => (
                 <button
                   key={video.id + "-home-live-" + idx}
                   type="button"
@@ -1527,12 +1624,25 @@ export default function YouTubeTV() {
                   </div>
                   <div className="yt-tv-card-meta">
                     <div className="yt-tv-avatar-circle" style={{ background: "linear-gradient(135deg, #cc0000, #500000)" }}>
-                      {(video.channelTitle || "L")[0].toUpperCase()}
+                      {channelAvatars[video.channelId || ""] || video.channelAvatar ? (
+                        <img
+                          className="yt-tv-avatar-img"
+                          src={channelAvatars[video.channelId || ""] || video.channelAvatar}
+                          alt={video.channelTitle}
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).style.display = "none";
+                          }}
+                        />
+                      ) : (
+                        (video.channelTitle || "L")[0].toUpperCase()
+                      )}
                     </div>
                     <div className="yt-tv-meta-body">
-                      <strong>{video.title}</strong>
-                      <span>{video.channelTitle}</span>
-                      <span style={{ color: "#ff525d", fontWeight: 600 }}>{video.views}</span>
+                      <h3 className="yt-tv-video-title">{video.title}</h3>
+                      <div className="yt-tv-channel-name">{video.channelTitle}</div>
+                      <div className="yt-tv-meta-details">
+                        <span className="yt-tv-views" style={{ color: "#ff525d", fontWeight: 600 }}>{video.views}</span>
+                      </div>
                     </div>
                   </div>
                 </button>
@@ -1568,7 +1678,7 @@ export default function YouTubeTV() {
               </button>
             </div>
             <div className="yt-tv-card-row">
-              {watchtimeSuggestions.slice(0, 8).map((video, idx) => (
+              {watchtimeSuggestions.slice(0, 6).map((video, idx) => (
                 <button
                   key={video.id + "-watchtime-" + idx}
                   type="button"
@@ -1593,14 +1703,31 @@ export default function YouTubeTV() {
                   </div>
                   <div className="yt-tv-card-meta">
                     <div className="yt-tv-avatar-circle">
-                      {(video.channelTitle || "Y")[0].toUpperCase()}
+                      {channelAvatars[video.channelId || ""] || video.channelAvatar ? (
+                        <img
+                          className="yt-tv-avatar-img"
+                          src={channelAvatars[video.channelId || ""] || video.channelAvatar}
+                          alt={video.channelTitle}
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).style.display = "none";
+                          }}
+                        />
+                      ) : (
+                        (video.channelTitle || "Y")[0].toUpperCase()
+                      )}
                     </div>
                     <div className="yt-tv-meta-body">
-                      <strong>{video.title}</strong>
-                      <span>{video.channelTitle}</span>
-                      <span>
-                        {video.views} {video.timeAgo ? `· ${video.timeAgo}` : ""}
-                      </span>
+                      <h3 className="yt-tv-video-title">{video.title}</h3>
+                      <div className="yt-tv-channel-name">{video.channelTitle}</div>
+                      <div className="yt-tv-meta-details">
+                        <span className="yt-tv-views">{video.views || (video.isLive ? "Live now" : "Video")}</span>
+                        {video.timeAgo && (
+                          <>
+                            <span className="yt-tv-dot-separator">•</span>
+                            <span className="yt-tv-time-ago">{video.timeAgo}</span>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </button>
@@ -1617,9 +1744,10 @@ export default function YouTubeTV() {
           <section className="yt-tv-section">
             <div className="yt-tv-section-head">
               <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                <YouTubeShortsIcon size={26} />
                 <h2>YouTube Shorts</h2>
                 <span className="yt-tv-ai-badge">
-                  <Film size={12} /> Continuous Reel
+                  Continuous Reel
                 </span>
               </div>
               <div style={{ display: "flex", gap: "10px" }}>
@@ -1733,7 +1861,10 @@ export default function YouTubeTV() {
 
             {/* Grid of All Shorts */}
             <div className="yt-tv-section-head">
-              <h2>Browse Shorts ({shortsFeed.length})</h2>
+              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                <YouTubeShortsIcon size={20} />
+                <h2>Browse Shorts ({shortsFeed.length})</h2>
+              </div>
             </div>
             <div className="yt-tv-short-row" style={{ flexWrap: "wrap", overflow: "visible" }}>
               {shortsFeed.map((short, idx) => (
@@ -1750,6 +1881,9 @@ export default function YouTubeTV() {
                     className="yt-tv-short-thumb"
                     style={{ backgroundImage: `url("${short.thumbnail}")` }}
                   >
+                    <span className="yt-tv-short-badge" style={{ position: "absolute", top: "8px", left: "8px" }}>
+                      <YouTubeShortsIcon size={13} />
+                    </span>
                     <span>▶</span>
                   </div>
                   <strong>{short.title}</strong>
@@ -1770,7 +1904,7 @@ export default function YouTubeTV() {
                 {isLoadingMoreShorts ? (
                   <Loader2 className="animate-spin" size={16} />
                 ) : (
-                  <Film size={16} />
+                  <YouTubeShortsIcon size={16} />
                 )}
                 <span>{isLoadingMoreShorts ? "Loading..." : "Load 20 More Shorts"}</span>
               </button>
@@ -1820,6 +1954,8 @@ export default function YouTubeTV() {
                           id: record.id,
                           title: record.title,
                           channelTitle: record.channelTitle,
+                          channelId: record.channelId,
+                          channelAvatar: record.channelAvatar,
                           thumbnail: record.thumbnail,
                           duration: record.duration,
                           views: record.views,
@@ -1849,15 +1985,29 @@ export default function YouTubeTV() {
                       </div>
                       <div className="yt-tv-card-meta">
                         <div className="yt-tv-avatar-circle">
-                          {(record.channelTitle || "Y")[0].toUpperCase()}
+                          {channelAvatars[record.channelId || ""] || record.channelAvatar ? (
+                            <img
+                              className="yt-tv-avatar-img"
+                              src={channelAvatars[record.channelId || ""] || record.channelAvatar}
+                              alt={record.channelTitle}
+                              onError={(e) => {
+                                (e.currentTarget as HTMLImageElement).style.display = "none";
+                              }}
+                            />
+                          ) : (
+                            (record.channelTitle || "Y")[0].toUpperCase()
+                          )}
                         </div>
                         <div className="yt-tv-meta-body">
-                          <strong>{record.title}</strong>
-                          <span>{record.channelTitle}</span>
-                          <span>
-                            Watched {record.watchedSeconds}s ·{" "}
-                            {formatTimeAgo(new Date(record.lastWatchedAt).toISOString())}
-                          </span>
+                          <h3 className="yt-tv-video-title">{record.title}</h3>
+                          <div className="yt-tv-channel-name">{record.channelTitle}</div>
+                          <div className="yt-tv-meta-details">
+                            <span className="yt-tv-views">Watched {record.watchedSeconds}s</span>
+                            <span className="yt-tv-dot-separator">•</span>
+                            <span className="yt-tv-time-ago">
+                              {formatTimeAgo(new Date(record.lastWatchedAt).toISOString())}
+                            </span>
+                          </div>
                         </div>
                       </div>
                     </button>
@@ -1908,12 +2058,31 @@ export default function YouTubeTV() {
                     </div>
                     <div className="yt-tv-card-meta">
                       <div className="yt-tv-avatar-circle">
-                        {(video.channelTitle || "Y")[0].toUpperCase()}
+                        {channelAvatars[video.channelId || ""] || video.channelAvatar ? (
+                          <img
+                            className="yt-tv-avatar-img"
+                            src={channelAvatars[video.channelId || ""] || video.channelAvatar}
+                            alt={video.channelTitle}
+                            onError={(e) => {
+                              (e.currentTarget as HTMLImageElement).style.display = "none";
+                            }}
+                          />
+                        ) : (
+                          (video.channelTitle || "Y")[0].toUpperCase()
+                        )}
                       </div>
                       <div className="yt-tv-meta-body">
-                        <strong>{video.title}</strong>
-                        <span>{video.channelTitle}</span>
-                        <span>{video.views || "Liked"}</span>
+                        <h3 className="yt-tv-video-title">{video.title}</h3>
+                        <div className="yt-tv-channel-name">{video.channelTitle}</div>
+                        <div className="yt-tv-meta-details">
+                          <span className="yt-tv-views">{video.views || "Liked"}</span>
+                          {video.timeAgo && (
+                            <>
+                              <span className="yt-tv-dot-separator">•</span>
+                              <span className="yt-tv-time-ago">{video.timeAgo}</span>
+                            </>
+                          )}
+                        </div>
                       </div>
                     </div>
                   </button>
@@ -1969,14 +2138,31 @@ export default function YouTubeTV() {
                   </div>
                   <div className="yt-tv-card-meta">
                     <div className="yt-tv-avatar-circle">
-                      {(video.channelTitle || "Y")[0].toUpperCase()}
+                      {channelAvatars[video.channelId || ""] || video.channelAvatar ? (
+                        <img
+                          className="yt-tv-avatar-img"
+                          src={channelAvatars[video.channelId || ""] || video.channelAvatar}
+                          alt={video.channelTitle}
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).style.display = "none";
+                          }}
+                        />
+                      ) : (
+                        (video.channelTitle || "Y")[0].toUpperCase()
+                      )}
                     </div>
                     <div className="yt-tv-meta-body">
-                      <strong>{video.title}</strong>
-                      <span>{video.channelTitle}</span>
-                      <span>
-                        {video.views} {video.timeAgo ? `· ${video.timeAgo}` : ""}
-                      </span>
+                      <h3 className="yt-tv-video-title">{video.title}</h3>
+                      <div className="yt-tv-channel-name">{video.channelTitle}</div>
+                      <div className="yt-tv-meta-details">
+                        <span className="yt-tv-views">{video.views || (video.isLive ? "Live now" : "Video")}</span>
+                        {video.timeAgo && (
+                          <>
+                            <span className="yt-tv-dot-separator">•</span>
+                            <span className="yt-tv-time-ago">{video.timeAgo}</span>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </button>
@@ -1988,8 +2174,8 @@ export default function YouTubeTV() {
               <>
                 <div className="yt-tv-divider" />
                 <div className="yt-tv-section-head">
-                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                    <Film size={18} color="#ff1f2d" />
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                    <YouTubeShortsIcon size={22} />
                     <h2>Shorts</h2>
                   </div>
                   <button type="button" onClick={() => setActiveNav("Shorts")}>
@@ -2011,6 +2197,9 @@ export default function YouTubeTV() {
                         className="yt-tv-short-thumb"
                         style={{ backgroundImage: `url("${short.thumbnail}")` }}
                       >
+                        <span className="yt-tv-short-badge" style={{ position: "absolute", top: "8px", left: "8px" }}>
+                          <YouTubeShortsIcon size={13} />
+                        </span>
                         <span>▶</span>
                       </div>
                       <strong>{short.title}</strong>
