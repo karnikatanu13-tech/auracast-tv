@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import Home from "./pages/Home";
 import Next from "./pages/Next";
+import TVHome from "./pages/TVHome";
 import TvSignIn from "./pages/TvSignIn";
+import YouTubeTV from "./pages/YouTubeTV";
 
 function App() {
   const [currentPath, setCurrentPath] = useState(() => window.location.pathname);
@@ -17,7 +19,7 @@ function App() {
   const goToNextPage = () => {
     if (isSwipingToNext) return;
     setIsSwipingToNext(true);
-    setTimeout(() => {
+    window.setTimeout(() => {
       window.history.pushState(null, "", "/next");
       setCurrentPath("/next");
       setIsSwipingToNext(false);
@@ -26,63 +28,15 @@ function App() {
 
   const path = currentPath;
   const isStorage = path === "/storage" || path.endsWith("/storage");
-  const isTvSignIn =
-    path === "/next" ||
-    path === "/next/" ||
-    path === "/tv-signin" ||
-    path === "/tv-signin/" ||
-    path.endsWith("/next") ||
-    path.endsWith("/tv-signin") ||
-    path === "/screensaver" ||
-    path === "/screensaver/" ||
-    path.startsWith("/screensaver");
+  const isYouTube = path === "/youtube" || path === "/youtube/";
+  const isTvHome = path === "/next" || path === "/next/" || path === "/tv-signin" || path === "/tv-signin/";
+  const isScreensaver = path === "/screensaver" || path === "/screensaver/" || path.startsWith("/screensaver/");
 
-  if (isStorage) {
-    return (
-      <ThemeProvider defaultTheme="dark">
-        <Next />
-      </ThemeProvider>
-    );
-  }
+  if (isYouTube) return <ThemeProvider defaultTheme="dark"><YouTubeTV /></ThemeProvider>;
+  if (isStorage) return <ThemeProvider defaultTheme="dark"><Next /></ThemeProvider>;
+  if (isScreensaver) return <ThemeProvider defaultTheme="dark"><TvSignIn /></ThemeProvider>;
+  if (isTvHome) return <ThemeProvider defaultTheme="dark"><TVHome /></ThemeProvider>;
 
-  // Detect if running inside TV iframe overlay
-  let isEmbedded = false;
-  try {
-    isEmbedded = window.self !== window.top;
-  } catch {
-    isEmbedded = true;
-  }
-
-  if (isTvSignIn) {
-    return (
-      <ThemeProvider defaultTheme="dark">
-        {isEmbedded ? (
-          <TvSignIn />
-        ) : (
-          <div style={{ position: "relative", width: "100vw", height: "100vh", overflow: "hidden", background: "#06090e" }}>
-            {/* TV home screen mounted underneath so swiping up seamlessly reveals home.html */}
-            <iframe
-              src="/home.html"
-              style={{
-                position: "absolute",
-                inset: 0,
-                width: "100vw",
-                height: "100vh",
-                border: "none",
-                zIndex: 1,
-              }}
-              title="Home"
-            />
-            <div style={{ position: "absolute", inset: 0, zIndex: 10 }}>
-              <TvSignIn />
-            </div>
-          </div>
-        )}
-      </ThemeProvider>
-    );
-  }
-
-  // Root splash view with swipe-up curtain transition into /next
   return (
     <ThemeProvider defaultTheme="dark">
       <div style={{ position: "relative", width: "100vw", height: "100vh", overflow: "hidden" }}>

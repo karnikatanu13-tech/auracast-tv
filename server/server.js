@@ -297,7 +297,9 @@ const server = http.createServer(async (req, res) => {
   let filePath = '';
   if (pathname === '/' || pathname === '/tv' || pathname === '/tv/' || pathname === '/home.html' || pathname === '/home') {
     filePath = path.join(ROOT_DIR, 'apps', 'tv', 'index.html');
-  } else if (pathname === '/youtube' || pathname === '/youtube/' || pathname === '/youtube.html' || pathname === '/yt' || pathname === '/yt/') {
+  } else if (pathname === '/youtube' || pathname === '/youtube/' || pathname === '/yt' || pathname === '/yt/') {
+    filePath = path.join(ROOT_DIR, 'screensaver', 'dist', 'public', 'index.html');
+  } else if (pathname === '/youtube-classic' || pathname === '/youtube.html') {
     filePath = path.join(ROOT_DIR, 'apps', 'youtube', 'index.html');
   } else if (pathname === '/sample' || pathname === '/sample/' || pathname === '/sample.html') {
     filePath = path.join(ROOT_DIR, 'sample.html');

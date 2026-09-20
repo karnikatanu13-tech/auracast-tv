@@ -7,7 +7,7 @@ import { FALLBACK_VIDEOS, TOPICS } from './yt-fallback-data.js';
 
 export class YouTubeService {
   constructor() {
-    this.apiKey = localStorage.getItem('aura_yt_api_key') || '';
+    this.apiKey = localStorage.getItem('aura_yt_api_key') || 'AIzaSyAzYaKi9EuCEilolzQfWwr9hu5JRfAcJfQ';
     this.useLiveApi = Boolean(this.apiKey);
   }
 
