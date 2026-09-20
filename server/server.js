@@ -58,8 +58,17 @@ const MIME_TYPES = {
 
 // HTTP Static Server
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host}`);
-  let pathname = decodeURIComponent(url.pathname);
+  let pathname = '/';
+  try {
+    const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    pathname = decodeURIComponent(url.pathname);
+  } catch {
+    try {
+      pathname = req.url ? req.url.split('?')[0] : '/';
+    } catch {
+      pathname = '/';
+    }
+  }
 
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -318,6 +327,16 @@ export function closeServer() {
     });
   });
 }
+
+server.on('clientError', (err, socket) => {
+  if (socket && socket.writable) {
+    socket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
+  }
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('[AuraCast Server] Uncaught error handled:', err.message);
+});
 
 // Start listener
 if (process.argv[1] === fileURLToPath(import.meta.url) || !process.env.NO_AUTO_START) {
