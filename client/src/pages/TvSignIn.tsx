@@ -193,8 +193,13 @@ export default function TvSignIn() {
     return () => window.clearInterval(interval);
   }, []);
 
-  // Click anywhere to open home.html
+  const [isSwipingUpExit, setIsSwipingUpExit] = useState(false);
+
+  // Click anywhere to open home.html with a smooth swipe-up animation
   const handleOpenHome = () => {
+    if (isSwipingUpExit) return;
+    setIsSwipingUpExit(true);
+
     // If running in TV iframe overlay, notify TV application
     try {
       if (window.parent && window.parent !== window) {
@@ -202,8 +207,10 @@ export default function TvSignIn() {
       }
     } catch {}
 
-    // Navigate directly to home.html
-    window.location.assign("/home.html");
+    // Allow swipe-up animation to play smoothly before navigating
+    setTimeout(() => {
+      window.location.assign("/home.html");
+    }, 650);
   };
 
   // Keyboard navigation (Enter / Space / Escape opens Home)
@@ -256,7 +263,7 @@ export default function TvSignIn() {
 
   return (
     <main
-      className="tv-page ambient-page"
+      className={`tv-page ambient-page ${isSwipingUpExit ? "page-swiping-up" : ""}`}
       onClick={handleOpenHome}
       style={{ cursor: "pointer" }}
     >

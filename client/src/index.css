@@ -276,8 +276,19 @@ h1 span { color: var(--lime); }
   .tv-wallpaper, .tv-content, .tv-signin-card { animation: none; }
 }
 
-/* Minimal bright screensaver finish - Glitch-Free Dual Buffer Crossfade */
-.ambient-page { background: #000000; cursor: pointer; user-select: none; }
+.ambient-page {
+  background: #000000;
+  cursor: pointer;
+  user-select: none;
+  transform: translate3d(0, 0, 0);
+  transition: transform 700ms cubic-bezier(0.16, 1, 0.3, 1), opacity 700ms ease;
+  will-change: transform, opacity;
+}
+.ambient-page.page-swiping-up {
+  transform: translate3d(0, -100%, 0) !important;
+  opacity: 0.95 !important;
+  pointer-events: none !important;
+}
 .ambient-page .tv-wallpaper {
   position: absolute;
   inset: -2%;
