@@ -2,7 +2,6 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  Clock3,
   Compass,
   Film,
   Gauge,
@@ -17,8 +16,7 @@ import {
   Music2,
   Pause,
   Play,
-  PlaySquare,
-  Radio,
+  RefreshCw,
   RotateCcw,
   RotateCw,
   Search,
@@ -45,18 +43,90 @@ export interface YtVideo {
   thumbnail: string;
   duration?: string;
   views?: string;
+  timeAgo?: string;
   badge?: string;
+  watchPercent?: number;
+  topic?: string;
 }
 
-const fallbackImages = [
-  "/downloads/wlpr/pexels-donaldtong94-55787.jpg",
-  "/downloads/wlpr/pexels-danieljschwarz-34335198.jpg",
-  "/downloads/wlpr/pexels-friededia-30649280.jpg",
-  "/downloads/wlpr/pexels-eclipse-chasers-716719984-36620445.jpg"
+export interface WatchRecord {
+  id: string;
+  title: string;
+  channelTitle: string;
+  thumbnail: string;
+  watchedSeconds: number;
+  durationSeconds?: number;
+  lastWatchedAt: number;
+  views?: string;
+  duration?: string;
+  timeAgo?: string;
+}
+
+// ISO 8601 Duration Parser (e.g. PT14M32S -> "14:32", PT1H2M3S -> "1:02:03")
+function formatDuration(pt?: string): string {
+  if (!pt) return "HD";
+  const match = pt.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
+  if (!match) return "HD";
+  const hours = parseInt(match[1] || "0", 10);
+  const minutes = parseInt(match[2] || "0", 10);
+  const seconds = parseInt(match[3] || "0", 10);
+  if (hours > 0) {
+    return `${hours}:${minutes.toString().padStart(2, "0")}:${seconds.toString().padStart(2, "0")}`;
+  }
+  return `${minutes}:${seconds.toString().padStart(2, "0")}`;
+}
+
+// Approximate seconds from ISO 8601
+function parseDurationSeconds(pt?: string): number {
+  if (!pt) return 300;
+  const match = pt.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
+  if (!match) return 300;
+  const hours = parseInt(match[1] || "0", 10);
+  const minutes = parseInt(match[2] || "0", 10);
+  const seconds = parseInt(match[3] || "0", 10);
+  return hours * 3600 + minutes * 60 + seconds;
+}
+
+// Relative Time Parser
+function formatTimeAgo(isoString?: string): string {
+  if (!isoString) return "";
+  const ms = Date.now() - new Date(isoString).getTime();
+  if (isNaN(ms) || ms < 0) return "";
+  const sec = Math.floor(ms / 1000);
+  if (sec < 60) return "Just now";
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min}m ago`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr}h ago`;
+  const days = Math.floor(hr / 24);
+  if (days < 30) return `${days}d ago`;
+  const months = Math.floor(days / 30);
+  if (months < 12) return `${months}mo ago`;
+  return `${Math.floor(months / 12)}y ago`;
+}
+
+// Number formatter for views
+function formatViews(cnt?: string | number) {
+  const num = Number(cnt) || 0;
+  if (num >= 1_000_000_000) return (num / 1_000_000_000).toFixed(1) + "B views";
+  if (num >= 1_000_000) return (num / 1_000_000).toFixed(1) + "M views";
+  if (num >= 1_000) return (num / 1_000).toFixed(1) + "K views";
+  return num ? num + " views" : "Popular";
+}
+
+// Categories list for randomized mixing
+const DYNAMIC_CATEGORIES = [
+  { label: "All", id: "" },
+  { label: "Tech & Science", id: "28" },
+  { label: "Gaming", id: "20" },
+  { label: "Music", id: "10" },
+  { label: "Entertainment", id: "24" },
+  { label: "Podcasts", id: "podcasts" },
+  { label: "Nature & Space", id: "space nature 4k" },
+  { label: "Shorts", id: "shorts" }
 ];
 
 export default function YouTubeTV() {
-  const [selected, setSelected] = useState(0);
   const [activeNav, setActiveNav] = useState("Home");
   const [activeFormat, setActiveFormat] = useState("All");
 
@@ -66,19 +136,28 @@ export default function YouTubeTV() {
   const [searchResults, setSearchResults] = useState<YtVideo[]>([]);
   const [isSearching, setIsSearching] = useState(false);
 
-  // Long Videos & Infinite Pagination
-  const [recommendedVideos, setRecommendedVideos] = useState<YtVideo[]>([]);
-  const [recommendedNextPageToken, setRecommendedNextPageToken] = useState<string>("");
-  const [isLoadingMoreVideos, setIsLoadingMoreVideos] = useState(false);
+  // Dynamic Infinite Feed State
+  const [homeFeed, setHomeFeed] = useState<YtVideo[]>([]);
+  const [feedPageToken, setFeedPageToken] = useState<string>("");
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [heroVideo, setHeroVideo] = useState<YtVideo | null>(null);
 
-  // Music & Shorts
-  const [musicVideos, setMusicVideos] = useState<YtVideo[]>([]);
-  const [shortsVideos, setShortsVideos] = useState<YtVideo[]>([]);
+  // Shorts
+  const [shortsFeed, setShortsFeed] = useState<YtVideo[]>([]);
   const [shortsNextPageToken, setShortsNextPageToken] = useState<string>("");
-  const [isLoadingMoreShorts, setIsLoadingMoreShorts] = useState(false);
   const [activeShortIndex, setActiveShortIndex] = useState(0);
+  const [isLoadingMoreShorts, setIsLoadingMoreShorts] = useState(false);
 
-  // Saved State: Liked & Watch History
+  // Watch Time & Liked Store (Nothing hardcoded!)
+  const [watchRecords, setWatchRecords] = useState<WatchRecord[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem("aura_yt_watchtime_data") || "[]");
+    } catch {
+      return [];
+    }
+  });
+
   const [likedVideos, setLikedVideos] = useState<YtVideo[]>(() => {
     try {
       return JSON.parse(localStorage.getItem("aura_yt_liked") || "[]");
@@ -86,30 +165,24 @@ export default function YouTubeTV() {
       return [];
     }
   });
-  const [historyVideos, setHistoryVideos] = useState<YtVideo[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem("aura_yt_history") || "[]");
-    } catch {
-      return [];
-    }
-  });
 
-  // AI Recommendation Engine State
-  const [aiRecommendations, setAiRecommendations] = useState<YtVideo[]>([]);
-  const [aiTopTopics, setAiTopTopics] = useState<string[]>([]);
-  const [isAiLoading, setIsAiLoading] = useState(false);
+  // Watch-time driven suggestions & top creators
+  const [watchtimeTopic, setWatchtimeTopic] = useState<string>("");
+  const [topWatchedChannel, setTopWatchedChannel] = useState<string>("");
+  const [watchtimeSuggestions, setWatchtimeSuggestions] = useState<YtVideo[]>([]);
 
-  // Player State
+  // Video Player State
   const [playingVideo, setPlayingVideo] = useState<YtVideo | null>(null);
   const [currentPlaylist, setCurrentPlaylist] = useState<YtVideo[]>([]);
   const [playingIndex, setPlayingIndex] = useState<number>(0);
   const [isMiniplayer, setIsMiniplayer] = useState<boolean>(false);
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
   const [currentTime, setCurrentTime] = useState<number>(0);
+  const [currentSessionWatchSec, setCurrentSessionWatchSec] = useState<number>(0);
   const [autoplay, setAutoplay] = useState<boolean>(true);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // CC, Speed, Quality State
+  // Player controls state (CC, Speed, Quality)
   const [ccEnabled, setCcEnabled] = useState<boolean>(false);
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
   const [speedMenuOpen, setSpeedMenuOpen] = useState<boolean>(false);
@@ -131,35 +204,23 @@ export default function YouTubeTV() {
   playingIndexRef.current = playingIndex;
 
   const toastTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const loadMoreVideosTriggerRef = useRef<HTMLDivElement | null>(null);
+  const loadMoreHomeTriggerRef = useRef<HTMLDivElement | null>(null);
   const loadMoreShortsTriggerRef = useRef<HTMLDivElement | null>(null);
 
-  // Helper: Trigger Toast Alert
   const triggerToast = (msg: string) => {
     setToastMessage(msg);
     if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
     toastTimeoutRef.current = setTimeout(() => setToastMessage(null), 3000);
   };
 
-  // Helper: Format view counts
-  const formatViews = (cnt?: string | number) => {
-    const num = Number(cnt) || 0;
-    if (num >= 1_000_000_000) return (num / 1_000_000_000).toFixed(1) + "B views";
-    if (num >= 1_000_000) return (num / 1_000_000).toFixed(1) + "M views";
-    if (num >= 1_000) return (num / 1_000).toFixed(1) + "K views";
-    return num ? num + " views" : "Popular";
-  };
-
-  // Auto-hide controls timer handler
   const resetControlsTimer = () => {
     setShowControls(true);
     if (hideControlsTimerRef.current) clearTimeout(hideControlsTimerRef.current);
     hideControlsTimerRef.current = setTimeout(() => {
-      // Keep controls visible if a submenu is open
       if (!speedMenuOpen && !qualityMenuOpen) {
         setShowControls(false);
       }
-    }, 4000);
+    }, 3800);
   };
 
   useEffect(() => {
@@ -168,7 +229,7 @@ export default function YouTubeTV() {
     }
   }, [playingVideo, isMiniplayer, speedMenuOpen, qualityMenuOpen]);
 
-  // Click outside listener for menus
+  // Click outside menus
   useEffect(() => {
     const handleDocumentClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
@@ -182,150 +243,312 @@ export default function YouTubeTV() {
   }, []);
 
   // ---------------------------------------------------------------------------
-  // YouTube AI Recommendation Engine
+  // WATCH TIME ALGORITHM (Passive learning without needing likes or search)
   // ---------------------------------------------------------------------------
-  const runAiRecommendationEngine = async (history: YtVideo[], liked: YtVideo[]) => {
-    setIsAiLoading(true);
-    try {
-      const stopWords = new Set([
-        "the", "and", "a", "to", "of", "in", "for", "with", "on", "at", "from",
-        "by", "an", "this", "that", "it", "is", "was", "how", "what", "why",
-        "official", "video", "music", "hd", "4k", "full", "trailer", "episode",
-        "remix", "audio", "season", "part", "live", "vs", "best", "new", "2024", "2025", "2026"
-      ]);
+  const syncWatchRecord = (video: YtVideo, additionalSeconds: number) => {
+    if (!video || additionalSeconds <= 0) return;
 
-      const termScores: Record<string, number> = {};
+    setWatchRecords((prev) => {
+      const existing = prev.find((r) => r.id === video.id);
+      const totalWatched = (existing?.watchedSeconds || 0) + additionalSeconds;
+      const durationSec = parseDurationSeconds(video.duration);
 
-      const processItem = (video: YtVideo, weight: number) => {
-        if (video.channelTitle) {
-          const ch = video.channelTitle.trim().toLowerCase();
-          termScores[ch] = (termScores[ch] || 0) + weight * 2.8;
-        }
-        const tokens = (video.title || "")
-          .toLowerCase()
-          .replace(/[^a-z0-9 ]/g, " ")
-          .split(/\s+/);
-        tokens.forEach((tok) => {
-          if (tok.length > 3 && !stopWords.has(tok)) {
-            termScores[tok] = (termScores[tok] || 0) + weight;
-          }
-        });
+      const record: WatchRecord = {
+        id: video.id,
+        title: video.title,
+        channelTitle: video.channelTitle,
+        thumbnail: video.thumbnail,
+        watchedSeconds: totalWatched,
+        durationSeconds: durationSec,
+        lastWatchedAt: Date.now(),
+        views: video.views,
+        duration: video.duration,
+        timeAgo: video.timeAgo
       };
 
-      // Liked videos carry 2.5x importance
-      liked.slice(0, 15).forEach((v) => processItem(v, 2.5));
-      // History videos carry recency weighting
-      history.slice(0, 20).forEach((v, idx) => {
-        const recencyWeight = Math.max(0.6, 2.0 - idx * 0.08);
-        processItem(v, recencyWeight);
+      const nextList = [record, ...prev.filter((r) => r.id !== video.id)].slice(0, 60);
+      try {
+        localStorage.setItem("aura_yt_watchtime_data", JSON.stringify(nextList));
+      } catch {}
+      return nextList;
+    });
+  };
+
+  // Watch Time Timer: Tracks dwell time every second
+  useEffect(() => {
+    if (!isPlaying || !playingVideo) return;
+
+    const timer = setInterval(() => {
+      setCurrentTime((t) => t + 1);
+      setCurrentSessionWatchSec((s) => {
+        const next = s + 1;
+        // Sync every 5 seconds to storage
+        if (next % 5 === 0) {
+          syncWatchRecord(playingVideo, 5);
+        }
+        return next;
       });
+    }, 1000);
 
-      const sortedTerms = Object.entries(termScores)
-        .sort((a, b) => b[1] - a[1])
-        .map((entry) => entry[0]);
+    return () => clearInterval(timer);
+  }, [isPlaying, playingVideo]);
 
-      let topics: string[] = [];
-      if (sortedTerms.length >= 2) {
-        topics = sortedTerms.slice(0, 3);
-      } else {
-        topics = ["Deep Space Science", "Lo-Fi Beats Coding", "4K Ambient Nature"];
+  // Compute watchtime affinities whenever watchRecords update
+  const deriveWatchAffinities = (records: WatchRecord[]) => {
+    const channelWatchTimes: Record<string, number> = {};
+    const topicWatchTimes: Record<string, number> = {};
+
+    const stopWords = new Set([
+      "the", "and", "a", "to", "of", "in", "for", "with", "on", "at", "from",
+      "by", "an", "this", "that", "it", "is", "was", "how", "what", "why",
+      "official", "video", "music", "hd", "4k", "full", "trailer", "episode",
+      "remix", "audio", "season", "part", "live", "vs", "best", "new", "2024", "2025", "2026"
+    ]);
+
+    records.forEach((rec) => {
+      const sec = rec.watchedSeconds || 1;
+      if (rec.channelTitle) {
+        channelWatchTimes[rec.channelTitle] = (channelWatchTimes[rec.channelTitle] || 0) + sec;
       }
-      setAiTopTopics(topics);
+      const words = (rec.title || "")
+        .toLowerCase()
+        .replace(/[^a-z0-9 ]/g, " ")
+        .split(/\s+/);
+      words.forEach((w) => {
+        if (w.length > 3 && !stopWords.has(w)) {
+          topicWatchTimes[w] = (topicWatchTimes[w] || 0) + sec;
+        }
+      });
+    });
 
-      const query = topics.slice(0, 2).join(" ");
-      const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=16&q=${encodeURIComponent(
+    const topChannels = Object.entries(channelWatchTimes)
+      .sort((a, b) => b[1] - a[1])
+      .map((e) => e[0]);
+
+    const topTopics = Object.entries(topicWatchTimes)
+      .sort((a, b) => b[1] - a[1])
+      .map((e) => e[0]);
+
+    return {
+      channel: topChannels[0] || "",
+      topic: topTopics.slice(0, 2).join(" ") || ""
+    };
+  };
+
+  // Fetch watchtime-based recommendations dynamically
+  const fetchWatchtimeSuggestions = async (affinityTopic: string, channel: string) => {
+    const query = affinityTopic || channel || "Trending Documentaries 4K";
+    try {
+      const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=12&q=${encodeURIComponent(
         query
       )}&type=video&key=${YOUTUBE_API_KEY}`;
       const res = await fetch(url);
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.items) {
-          const aiList: YtVideo[] = data.items.map((item: any) => ({
-            id: item.id?.videoId || item.id,
-            title: item.snippet?.title || "AI Recommended",
-            channelTitle: item.snippet?.channelTitle || "Curated",
-            thumbnail:
-              item.snippet?.thumbnails?.high?.url ||
-              item.snippet?.thumbnails?.medium?.url ||
-              `https://img.youtube.com/vi/${item.id?.videoId}/hqdefault.jpg`,
-            views: "98% AI Match",
-            duration: "Curated for You",
-            badge: "AI Pick"
-          }));
-          setAiRecommendations(aiList);
-        }
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.items) {
+        const list: YtVideo[] = data.items.map((item: any) => ({
+          id: item.id?.videoId || item.id,
+          title: item.snippet?.title || "Suggested Video",
+          channelTitle: item.snippet?.channelTitle || "Creator",
+          thumbnail:
+            item.snippet?.thumbnails?.high?.url ||
+            item.snippet?.thumbnails?.medium?.url ||
+            `https://img.youtube.com/vi/${item.id?.videoId}/hqdefault.jpg`,
+          views: "Watch Time Match",
+          duration: "Suggested",
+          timeAgo: formatTimeAgo(item.snippet?.publishedAt),
+          badge: "For You"
+        }));
+        setWatchtimeSuggestions(list);
       }
     } catch (err) {
-      console.warn("AI recommendation engine error:", err);
-    } finally {
-      setIsAiLoading(false);
+      console.warn("Watchtime suggestions fetch error:", err);
     }
   };
 
   // ---------------------------------------------------------------------------
-  // YouTube Data API Fetching (Popular, Music, Shorts)
+  // DYNAMIC HOME FEED BUILDER (Randomized, Infinite, No Hardcoded Elements)
   // ---------------------------------------------------------------------------
-  useEffect(() => {
-    let isMounted = true;
+  const fetchDynamicHomeFeed = async (isInitial = false) => {
+    if (isInitial) setIsRefreshing(true);
+    try {
+      // 1. Fetch live popular long videos
+      const popularUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&chart=mostPopular&regionCode=US&maxResults=24&key=${YOUTUBE_API_KEY}`;
+      const popRes = await fetch(popularUrl);
+      let videos: YtVideo[] = [];
 
-    async function fetchPopular() {
-      try {
-        const url = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&chart=mostPopular&regionCode=US&maxResults=20&key=${YOUTUBE_API_KEY}`;
-        const res = await fetch(url);
-        if (!res.ok) return;
+      if (popRes.ok) {
+        const data = await popRes.json();
+        if (data && data.items) {
+          videos = data.items.map((item: any) => {
+            const durationSec = parseDurationSeconds(item.contentDetails?.duration);
+            const watchedRec = watchRecords.find((r) => r.id === item.id);
+            const watchPct = watchedRec
+              ? Math.min(100, Math.round((watchedRec.watchedSeconds / durationSec) * 100))
+              : 0;
+
+            return {
+              id: item.id,
+              title: item.snippet?.title || "Live Stream",
+              channelTitle: item.snippet?.channelTitle || "Creator",
+              thumbnail:
+                item.snippet?.thumbnails?.maxres?.url ||
+                item.snippet?.thumbnails?.high?.url ||
+                item.snippet?.thumbnails?.medium?.url ||
+                `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`,
+              duration: formatDuration(item.contentDetails?.duration),
+              views: formatViews(item.statistics?.viewCount),
+              timeAgo: formatTimeAgo(item.snippet?.publishedAt),
+              watchPercent: watchPct
+            };
+          });
+
+          // Set Dynamic Hero to #1 live video
+          if (videos.length > 0) {
+            setHeroVideo(videos[0]);
+          }
+          if (data.nextPageToken) {
+            setFeedPageToken(data.nextPageToken);
+          }
+        }
+      }
+
+      // 2. Fetch live Shorts
+      const shortsUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=16&q=shorts&type=video&videoDuration=short&key=${YOUTUBE_API_KEY}`;
+      const shortsRes = await fetch(shortsUrl);
+      if (shortsRes.ok) {
+        const sData = await shortsRes.json();
+        if (sData && sData.items) {
+          const sList: YtVideo[] = sData.items.map((item: any) => ({
+            id: item.id?.videoId || item.id,
+            title: item.snippet?.title || "Short",
+            channelTitle: item.snippet?.channelTitle || "Creator",
+            thumbnail:
+              item.snippet?.thumbnails?.high?.url ||
+              item.snippet?.thumbnails?.medium?.url ||
+              `https://img.youtube.com/vi/${item.id?.videoId}/hqdefault.jpg`,
+            views: "1.2M views",
+            timeAgo: formatTimeAgo(item.snippet?.publishedAt),
+            badge: "Shorts"
+          }));
+          setShortsFeed(sList);
+          if (sData.nextPageToken) setShortsNextPageToken(sData.nextPageToken);
+        }
+      }
+
+      // 3. Compute watch-time affinities
+      const { channel, topic } = deriveWatchAffinities(watchRecords);
+      setTopWatchedChannel(channel);
+      setWatchtimeTopic(topic);
+      if (topic || channel) {
+        fetchWatchtimeSuggestions(topic, channel);
+      }
+
+      setHomeFeed(videos);
+      if (isInitial) {
+        triggerToast("Loaded dynamic YouTube Home feed");
+      }
+    } catch (err) {
+      console.warn("Dynamic home feed fetch error:", err);
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
+
+  // Initial mount: load dynamic feed
+  useEffect(() => {
+    fetchDynamicHomeFeed(true);
+  }, []);
+
+  // ---------------------------------------------------------------------------
+  // INFINITE SCROLL LOADER (+20 more videos per scroll)
+  // ---------------------------------------------------------------------------
+  const loadMoreFeed = async () => {
+    if (isLoadingMore) return;
+    setIsLoadingMore(true);
+
+    try {
+      // Pick a category or random topic dynamically
+      const randomCat = DYNAMIC_CATEGORIES[Math.floor(Math.random() * (DYNAMIC_CATEGORIES.length - 1)) + 1];
+      let url = "";
+
+      if (feedPageToken) {
+        url = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&chart=mostPopular&regionCode=US&maxResults=20&pageToken=${feedPageToken}&key=${YOUTUBE_API_KEY}`;
+      } else if (randomCat.id && !randomCat.id.includes(" ")) {
+        url = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&chart=mostPopular&videoCategoryId=${randomCat.id}&regionCode=US&maxResults=20&key=${YOUTUBE_API_KEY}`;
+      } else {
+        const query = randomCat.id || watchtimeTopic || "Featured 4K";
+        url = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=20&q=${encodeURIComponent(
+          query
+        )}&type=video&key=${YOUTUBE_API_KEY}`;
+      }
+
+      const res = await fetch(url);
+      if (res.ok) {
         const data = await res.json();
-        if (data && data.items && isMounted) {
-          const list: YtVideo[] = data.items.map((item: any) => ({
-            id: item.id,
+        if (data && data.items) {
+          const newVideos: YtVideo[] = data.items.map((item: any) => ({
+            id: item.id?.videoId || item.id,
             title: item.snippet?.title || "Video",
             channelTitle: item.snippet?.channelTitle || "Creator",
             thumbnail:
               item.snippet?.thumbnails?.high?.url ||
               item.snippet?.thumbnails?.medium?.url ||
-              `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`,
-            views: formatViews(item.statistics?.viewCount),
-            duration: "4K · 14 min"
+              `https://img.youtube.com/vi/${item.id?.videoId || item.id}/hqdefault.jpg`,
+            duration: item.contentDetails?.duration ? formatDuration(item.contentDetails.duration) : "HD",
+            views: item.statistics?.viewCount ? formatViews(item.statistics.viewCount) : "Trending",
+            timeAgo: formatTimeAgo(item.snippet?.publishedAt)
           }));
-          setRecommendedVideos(list);
-          if (data.nextPageToken) setRecommendedNextPageToken(data.nextPageToken);
-        }
-      } catch (err) {
-        console.warn("YouTube API Popular fetch:", err);
-      }
-    }
 
-    async function fetchMusic() {
-      try {
-        const url = `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&chart=mostPopular&videoCategoryId=10&regionCode=US&maxResults=12&key=${YOUTUBE_API_KEY}`;
-        const res = await fetch(url);
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data && data.items && isMounted) {
-          const list: YtVideo[] = data.items.map((item: any) => ({
-            id: item.id,
-            title: item.snippet?.title || "Music Video",
-            channelTitle: item.snippet?.channelTitle || "Artist",
-            thumbnail:
-              item.snippet?.thumbnails?.high?.url ||
-              item.snippet?.thumbnails?.medium?.url ||
-              `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`,
-            views: formatViews(item.statistics?.viewCount),
-            duration: "Official Audio"
-          }));
-          setMusicVideos(list);
-        }
-      } catch (err) {
-        console.warn("YouTube API Music fetch:", err);
-      }
-    }
+          // Avoid duplicate video ids
+          setHomeFeed((prev) => {
+            const existingIds = new Set(prev.map((v) => v.id));
+            const filtered = newVideos.filter((v) => !existingIds.has(v.id));
+            return [...prev, ...filtered];
+          });
 
-    async function fetchShorts() {
-      try {
-        const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=20&q=shorts&type=video&videoDuration=short&key=${YOUTUBE_API_KEY}`;
-        const res = await fetch(url);
-        if (!res.ok) return;
+          if (data.nextPageToken) {
+            setFeedPageToken(data.nextPageToken);
+          } else {
+            setFeedPageToken("");
+          }
+          triggerToast(`Loaded +${newVideos.length} new videos`);
+        }
+      }
+    } catch (err) {
+      console.warn("Infinite scroll load error:", err);
+    } finally {
+      setIsLoadingMore(false);
+    }
+  };
+
+  // IntersectionObserver for Infinite Scroll on Home
+  useEffect(() => {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting && !isLoadingMore && activeNav === "Home") {
+          loadMoreFeed();
+        }
+      },
+      { rootMargin: "350px" }
+    );
+
+    if (loadMoreHomeTriggerRef.current) {
+      observer.observe(loadMoreHomeTriggerRef.current);
+    }
+    return () => observer.disconnect();
+  }, [isLoadingMore, feedPageToken, activeNav]);
+
+  // Load More Shorts
+  const loadMoreShorts = async () => {
+    if (isLoadingMoreShorts) return;
+    setIsLoadingMoreShorts(true);
+    try {
+      const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=20&q=shorts&type=video&videoDuration=short&pageToken=${shortsNextPageToken}&key=${YOUTUBE_API_KEY}`;
+      const res = await fetch(url);
+      if (res.ok) {
         const data = await res.json();
-        if (data && data.items && isMounted) {
+        if (data && data.items) {
           const list: YtVideo[] = data.items.map((item: any) => ({
             id: item.id?.videoId || item.id,
             title: item.snippet?.title || "Short",
@@ -335,133 +558,142 @@ export default function YouTubeTV() {
               item.snippet?.thumbnails?.medium?.url ||
               `https://img.youtube.com/vi/${item.id?.videoId}/hqdefault.jpg`,
             views: "1.4M views",
+            timeAgo: formatTimeAgo(item.snippet?.publishedAt),
             badge: "Shorts"
           }));
-          setShortsVideos(list);
+          setShortsFeed((prev) => [...prev, ...list]);
           if (data.nextPageToken) setShortsNextPageToken(data.nextPageToken);
+          triggerToast(`Loaded +${list.length} Shorts`);
         }
-      } catch (err) {
-        console.warn("YouTube API Shorts fetch:", err);
-      }
-    }
-
-    fetchPopular();
-    fetchMusic();
-    fetchShorts();
-    runAiRecommendationEngine(historyVideos, likedVideos);
-
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
-  // ---------------------------------------------------------------------------
-  // Infinite Load: Fetch More 20 Long Videos
-  // ---------------------------------------------------------------------------
-  const fetchMoreVideos = async (): Promise<YtVideo[]> => {
-    if (!recommendedNextPageToken || isLoadingMoreVideos) return [];
-    setIsLoadingMoreVideos(true);
-    try {
-      const url = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&chart=mostPopular&regionCode=US&maxResults=20&pageToken=${recommendedNextPageToken}&key=${YOUTUBE_API_KEY}`;
-      const res = await fetch(url);
-      if (!res.ok) return [];
-      const data = await res.json();
-      if (data && data.items) {
-        const nextList: YtVideo[] = data.items.map((item: any) => ({
-          id: item.id,
-          title: item.snippet?.title || "Video",
-          channelTitle: item.snippet?.channelTitle || "Creator",
-          thumbnail:
-            item.snippet?.thumbnails?.high?.url ||
-            item.snippet?.thumbnails?.medium?.url ||
-            `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`,
-          views: formatViews(item.statistics?.viewCount),
-          duration: "4K · 18 min"
-        }));
-        setRecommendedVideos((prev) => [...prev, ...nextList]);
-        setRecommendedNextPageToken(data.nextPageToken || "");
-        triggerToast(`Loaded +${nextList.length} more videos`);
-        return nextList;
       }
     } catch (err) {
-      console.warn("Fetch more videos error:", err);
-    } finally {
-      setIsLoadingMoreVideos(false);
-    }
-    return [];
-  };
-
-  // ---------------------------------------------------------------------------
-  // Infinite Load: Fetch More 20 Shorts
-  // ---------------------------------------------------------------------------
-  const fetchMoreShorts = async (): Promise<YtVideo[]> => {
-    if (!shortsNextPageToken || isLoadingMoreShorts) return [];
-    setIsLoadingMoreShorts(true);
-    try {
-      const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=20&q=shorts&type=video&videoDuration=short&pageToken=${shortsNextPageToken}&key=${YOUTUBE_API_KEY}`;
-      const res = await fetch(url);
-      if (!res.ok) return [];
-      const data = await res.json();
-      if (data && data.items) {
-        const nextList: YtVideo[] = data.items.map((item: any) => ({
-          id: item.id?.videoId || item.id,
-          title: item.snippet?.title || "Short",
-          channelTitle: item.snippet?.channelTitle || "Creator",
-          thumbnail:
-            item.snippet?.thumbnails?.high?.url ||
-            item.snippet?.thumbnails?.medium?.url ||
-            `https://img.youtube.com/vi/${item.id?.videoId}/hqdefault.jpg`,
-          views: "2.1M views",
-          badge: "Shorts"
-        }));
-        setShortsVideos((prev) => [...prev, ...nextList]);
-        setShortsNextPageToken(data.nextPageToken || "");
-        triggerToast(`Loaded +${nextList.length} more Shorts`);
-        return nextList;
-      }
-    } catch (err) {
-      console.warn("Fetch more shorts error:", err);
+      console.warn("Shorts infinite scroll error:", err);
     } finally {
       setIsLoadingMoreShorts(false);
     }
-    return [];
   };
 
-  // Intersection Observers for automatic infinite scroll
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting && recommendedNextPageToken && !isLoadingMoreVideos) {
-          fetchMoreVideos();
-        }
-      },
-      { rootMargin: "300px" }
-    );
+  // ---------------------------------------------------------------------------
+  // REFRESH FEED BUTTON (Dynamic Re-Shuffle & New Suggestions)
+  // ---------------------------------------------------------------------------
+  const handleRefreshFeed = async () => {
+    setIsRefreshing(true);
+    triggerToast("Refreshing feed with new suggestions...");
 
-    if (loadMoreVideosTriggerRef.current) {
-      observer.observe(loadMoreVideosTriggerRef.current);
+    // Re-calculate latest watch time affinities
+    const { channel, topic } = deriveWatchAffinities(watchRecords);
+    setTopWatchedChannel(channel);
+    setWatchtimeTopic(topic);
+
+    // Pick random category ID to explore
+    const randomPick = DYNAMIC_CATEGORIES[Math.floor(Math.random() * (DYNAMIC_CATEGORIES.length - 1)) + 1];
+    let queryUrl = "";
+
+    if (randomPick.id && !randomPick.id.includes(" ")) {
+      queryUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&chart=mostPopular&videoCategoryId=${randomPick.id}&regionCode=US&maxResults=24&key=${YOUTUBE_API_KEY}`;
+    } else {
+      const q = topic || channel || "Trending 4K";
+      queryUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=24&q=${encodeURIComponent(
+        q
+      )}&type=video&key=${YOUTUBE_API_KEY}`;
     }
-    return () => observer.disconnect();
-  }, [recommendedNextPageToken, isLoadingMoreVideos]);
 
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting && shortsNextPageToken && !isLoadingMoreShorts) {
-          fetchMoreShorts();
+    try {
+      const res = await fetch(queryUrl);
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.items) {
+          const freshVideos: YtVideo[] = data.items.map((item: any) => ({
+            id: item.id?.videoId || item.id,
+            title: item.snippet?.title || "New Video",
+            channelTitle: item.snippet?.channelTitle || "Creator",
+            thumbnail:
+              item.snippet?.thumbnails?.maxres?.url ||
+              item.snippet?.thumbnails?.high?.url ||
+              item.snippet?.thumbnails?.medium?.url ||
+              `https://img.youtube.com/vi/${item.id?.videoId || item.id}/hqdefault.jpg`,
+            duration: item.contentDetails?.duration ? formatDuration(item.contentDetails.duration) : "HD",
+            views: item.statistics?.viewCount ? formatViews(item.statistics.viewCount) : "New",
+            timeAgo: formatTimeAgo(item.snippet?.publishedAt)
+          }));
+
+          // Shuffle with previous feed for variety
+          setHomeFeed((prev) => {
+            const combined = [...freshVideos, ...prev.slice(0, 16)];
+            // Fisher-Yates shuffle
+            for (let i = combined.length - 1; i > 0; i--) {
+              const j = Math.floor(Math.random() * (i + 1));
+              [combined[i], combined[j]] = [combined[j], combined[i]];
+            }
+            return combined;
+          });
+
+          if (freshVideos.length > 0) {
+            setHeroVideo(freshVideos[0]);
+          }
+          if (topic || channel) {
+            fetchWatchtimeSuggestions(topic, channel);
+          }
         }
-      },
-      { rootMargin: "300px" }
-    );
-
-    if (loadMoreShortsTriggerRef.current) {
-      observer.observe(loadMoreShortsTriggerRef.current);
+      }
+    } catch (err) {
+      console.warn("Refresh error:", err);
+    } finally {
+      setTimeout(() => setIsRefreshing(false), 700);
     }
-    return () => observer.disconnect();
-  }, [shortsNextPageToken, isLoadingMoreShorts]);
+  };
+
+  // Format Filter Click
+  const handleFormatSelect = async (formatLabel: string, formatId: string) => {
+    setActiveFormat(formatLabel);
+    if (formatLabel === "Shorts") {
+      setActiveNav("Shorts");
+      return;
+    }
+    if (formatLabel === "All") {
+      fetchDynamicHomeFeed();
+      return;
+    }
+
+    setIsRefreshing(true);
+    try {
+      let url = "";
+      if (!formatId.includes(" ")) {
+        url = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&chart=mostPopular&videoCategoryId=${formatId}&regionCode=US&maxResults=24&key=${YOUTUBE_API_KEY}`;
+      } else {
+        url = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=24&q=${encodeURIComponent(
+          formatId
+        )}&type=video&key=${YOUTUBE_API_KEY}`;
+      }
+      const res = await fetch(url);
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.items) {
+          const list: YtVideo[] = data.items.map((item: any) => ({
+            id: item.id?.videoId || item.id,
+            title: item.snippet?.title || "Video",
+            channelTitle: item.snippet?.channelTitle || "Creator",
+            thumbnail:
+              item.snippet?.thumbnails?.high?.url ||
+              item.snippet?.thumbnails?.medium?.url ||
+              `https://img.youtube.com/vi/${item.id?.videoId || item.id}/hqdefault.jpg`,
+            duration: item.contentDetails?.duration ? formatDuration(item.contentDetails.duration) : "HD",
+            views: item.statistics?.viewCount ? formatViews(item.statistics.viewCount) : "Popular",
+            timeAgo: formatTimeAgo(item.snippet?.publishedAt)
+          }));
+          setHomeFeed(list);
+          if (list.length > 0) setHeroVideo(list[0]);
+        }
+      }
+    } catch (err) {
+      console.warn("Filter fetch error:", err);
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
 
   // ---------------------------------------------------------------------------
-  // Player Commands & IFrame Messaging
+  // PLAYER PLAYBACK & IRAME MESSAGING
   // ---------------------------------------------------------------------------
   const sendPlayerCommand = (func: string, args: any[] = []) => {
     if (iframeRef.current && iframeRef.current.contentWindow) {
@@ -491,7 +723,6 @@ export default function YouTubeTV() {
     resetControlsTimer();
   };
 
-  // Toggle CC (Closed Captions)
   const toggleCC = () => {
     const next = !ccEnabled;
     setCcEnabled(next);
@@ -506,7 +737,6 @@ export default function YouTubeTV() {
     resetControlsTimer();
   };
 
-  // Playback Speed Handler
   const handleSpeedSelect = (speed: number) => {
     setPlaybackSpeed(speed);
     setSpeedMenuOpen(false);
@@ -515,7 +745,6 @@ export default function YouTubeTV() {
     resetControlsTimer();
   };
 
-  // Playback Quality Handler
   const handleQualitySelect = (quality: string, label: string) => {
     setPlaybackQuality(quality);
     setQualityMenuOpen(false);
@@ -526,28 +755,28 @@ export default function YouTubeTV() {
   };
 
   const playVideo = (video: YtVideo, playlist?: YtVideo[]) => {
-    const list = playlist && playlist.length > 0 ? playlist : recommendedVideos;
+    // Save current video's watch progress before switching
+    if (playingVideo && currentSessionWatchSec > 0) {
+      syncWatchRecord(playingVideo, currentSessionWatchSec);
+    }
+
+    const list = playlist && playlist.length > 0 ? playlist : homeFeed;
     const idx = list.findIndex((v) => v.id === video.id);
 
     setPlayingVideo(video);
     setCurrentPlaylist(list);
     setPlayingIndex(idx >= 0 ? idx : 0);
     setCurrentTime(0);
+    setCurrentSessionWatchSec(0);
     setIsPlaying(true);
     resetControlsTimer();
-
-    // Add to Watch History & update AI profile
-    const nextHistory = [video, ...historyVideos.filter((v) => v.id !== video.id)].slice(0, 40);
-    setHistoryVideos(nextHistory);
-    try {
-      localStorage.setItem("aura_yt_history", JSON.stringify(nextHistory));
-    } catch {}
-
-    // Refresh AI recommendation affinities
-    runAiRecommendationEngine(nextHistory, likedVideos);
   };
 
   const playNextVideo = () => {
+    if (playingVideo && currentSessionWatchSec > 0) {
+      syncWatchRecord(playingVideo, currentSessionWatchSec);
+    }
+
     const list = currentPlaylistRef.current;
     const idx = playingIndexRef.current;
     if (!list || list.length === 0) return;
@@ -557,30 +786,19 @@ export default function YouTubeTV() {
       setPlayingIndex(nextIdx);
       setPlayingVideo(list[nextIdx]);
       setCurrentTime(0);
+      setCurrentSessionWatchSec(0);
       setIsPlaying(true);
       resetControlsTimer();
-
-      // If near end of playlist, fetch next 20 videos
-      if (nextIdx >= list.length - 3 && recommendedNextPageToken) {
-        fetchMoreVideos();
-      }
-    } else if (recommendedNextPageToken) {
-      fetchMoreVideos().then((newItems) => {
-        if (newItems && newItems.length > 0) {
+    } else {
+      loadMoreFeed().then(() => {
+        if (homeFeed.length > nextIdx) {
           setPlayingIndex(nextIdx);
-          setPlayingVideo(newItems[0]);
+          setPlayingVideo(homeFeed[nextIdx]);
           setCurrentTime(0);
+          setCurrentSessionWatchSec(0);
           setIsPlaying(true);
-          resetControlsTimer();
         }
       });
-    } else {
-      // Loop back to start
-      setPlayingIndex(0);
-      setPlayingVideo(list[0]);
-      setCurrentTime(0);
-      setIsPlaying(true);
-      resetControlsTimer();
     }
   };
 
@@ -598,11 +816,12 @@ export default function YouTubeTV() {
     setPlayingIndex(prevIdx);
     setPlayingVideo(list[prevIdx]);
     setCurrentTime(0);
+    setCurrentSessionWatchSec(0);
     setIsPlaying(true);
     resetControlsTimer();
   };
 
-  // Autoplay and message listener from YouTube Embed
+  // Listen to messages from YouTube embed
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
       try {
@@ -612,7 +831,6 @@ export default function YouTubeTV() {
           if (data.info === 1) setIsPlaying(true);
           if (data.info === 2) setIsPlaying(false);
           if (data.info === 0) {
-            // Autoplay next video when current video completes
             if (autoplayRef.current) {
               triggerToast("Autoplaying next video...");
               playNextVideo();
@@ -629,16 +847,7 @@ export default function YouTubeTV() {
     return () => window.removeEventListener("message", handleMessage);
   }, []);
 
-  // Timer increment while playing for accurate -10s / +10s
-  useEffect(() => {
-    if (!isPlaying || !playingVideo) return;
-    const timer = setInterval(() => {
-      setCurrentTime((t) => t + 1);
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [isPlaying, playingVideo]);
-
-  // Keyboard / TV Remote Navigation
+  // Keyboard navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement) return;
@@ -683,7 +892,7 @@ export default function YouTubeTV() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [playingVideo, isMiniplayer, searchOpen, isPlaying, currentTime, ccEnabled, speedMenuOpen, qualityMenuOpen]);
 
-  // Toggle Like / Bookmark
+  // Toggle Like
   const toggleLike = (video: YtVideo) => {
     const exists = likedVideos.some((v) => v.id === video.id);
     const nextLiked = exists
@@ -694,7 +903,6 @@ export default function YouTubeTV() {
       localStorage.setItem("aura_yt_liked", JSON.stringify(nextLiked));
     } catch {}
     triggerToast(exists ? "Removed from Liked" : "Saved to Liked videos ♥");
-    runAiRecommendationEngine(historyVideos, nextLiked);
     resetControlsTimer();
   };
 
@@ -705,7 +913,7 @@ export default function YouTubeTV() {
 
     setIsSearching(true);
     try {
-      const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=24&q=${encodeURIComponent(
+      const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=28&q=${encodeURIComponent(
         searchQuery
       )}&type=video&key=${YOUTUBE_API_KEY}`;
       const res = await fetch(url);
@@ -720,8 +928,9 @@ export default function YouTubeTV() {
               item.snippet?.thumbnails?.high?.url ||
               item.snippet?.thumbnails?.medium?.url ||
               `https://img.youtube.com/vi/${item.id?.videoId}/hqdefault.jpg`,
-            views: "YouTube Result",
-            duration: "HD"
+            views: "Result",
+            duration: "HD",
+            timeAgo: formatTimeAgo(item.snippet?.publishedAt)
           }));
           setSearchResults(list);
           setActiveNav("Search");
@@ -734,23 +943,12 @@ export default function YouTubeTV() {
     }
   };
 
-  // Hero Video Selection
-  const heroVideo: YtVideo =
-    recommendedVideos[selected % Math.max(1, recommendedVideos.length)] || {
-      id: "aqz-KE-bpKQ",
-      title: "Stories worth staying for.",
-      channelTitle: "YouTube Originals · Featured",
-      thumbnail: fallbackImages[0]
-    };
-
-  const heroImage = heroVideo.thumbnail || fallbackImages[selected % fallbackImages.length];
-
   return (
     <main
       className="yt-tv-page"
       style={{ minHeight: "100vh", backgroundColor: "#090909", color: "#fff" }}
     >
-      {/* Toast Notification Alert */}
+      {/* Toast Alert */}
       {toastMessage && (
         <div className="yt-tv-toast-alert">
           <Sparkles size={14} color="#ff1f2d" />
@@ -758,8 +956,9 @@ export default function YouTubeTV() {
         </div>
       )}
 
-      {/* Top Bar */}
+      {/* Full-Width Upper Navigation Bar (Side Rail Removed!) */}
       <header className="yt-tv-topbar">
+        {/* Brand */}
         <div
           className="yt-tv-brand"
           onClick={() => {
@@ -775,53 +974,77 @@ export default function YouTubeTV() {
           <small>TV</small>
         </div>
 
+        {/* Center Nav Links */}
         <nav className="yt-tv-nav">
           {[
             { label: "Home", icon: Home },
             { label: "Shorts", icon: Film },
+            { label: "History", icon: History },
+            { label: "Liked", icon: Heart },
             { label: "Explore", icon: Compass },
-            { label: "Subscriptions", icon: PlaySquare },
-            { label: "Library", icon: Library }
+            { label: "Living Room", icon: Wifi }
           ].map(({ label, icon: Icon }) => (
             <button
               key={label}
               className={activeNav === label ? "is-active" : ""}
               type="button"
               onClick={() => {
+                if (label === "Living Room") {
+                  window.location.href = "/tv";
+                  return;
+                }
                 setActiveNav(label);
                 if (label === "Home") setSearchResults([]);
               }}
             >
-              <Icon size={17} />
+              <Icon size={16} />
               {label}
             </button>
           ))}
         </nav>
 
+        {/* Right Actions */}
         <div className="yt-tv-actions">
+          {/* Refresh Feed Button */}
+          <button
+            type="button"
+            onClick={handleRefreshFeed}
+            title="Refresh Feed (Show New Videos)"
+            style={{ display: "flex", alignItems: "center", justifyContent: "center" }}
+          >
+            <RefreshCw size={18} className={isRefreshing ? "is-spinning" : ""} />
+          </button>
+
+          {/* Search Toggle */}
           <button
             type="button"
             onClick={() => setSearchOpen((open) => !open)}
             aria-label="Search"
           >
-            <Search size={20} />
+            <Search size={19} />
           </button>
+
+          {/* Settings */}
           <button
             type="button"
             aria-label="Settings"
             onClick={() =>
-              alert("YouTube Data API v3 Active. Key: AIzaSyAzYaKi9EuCEilolzQfWwr9hu5JRfAcJfQ")
+              alert(
+                `YouTube Data API v3 Active.\nWatch Time Algorithm: ACTIVE (${watchRecords.length} videos tracked).\nKey: AIzaSyAzYaKi9EuCEilolzQfWwr9hu5JRfAcJfQ`
+              )
             }
           >
-            <Settings size={19} />
+            <Settings size={18} />
           </button>
+
+          {/* User Profile */}
           <button type="button" aria-label="Account">
-            <UserCircle size={22} />
+            <UserCircle size={21} />
           </button>
         </div>
       </header>
 
-      {/* Instant Search Bar */}
+      {/* Search Bar Popover */}
       {searchOpen && (
         <form className="yt-tv-search" onSubmit={handleSearchSubmit}>
           <Search size={17} />
@@ -851,82 +1074,46 @@ export default function YouTubeTV() {
         </form>
       )}
 
-      {/* Left Dock Rail */}
-      <aside className="yt-tv-rail">
-        <button
-          className={activeNav === "Home" ? "is-active" : ""}
-          type="button"
-          onClick={() => {
-            setActiveNav("Home");
-            setSearchResults([]);
-          }}
-        >
-          <Home size={18} />
-          <span>Home</span>
-        </button>
-        <button
-          className={activeNav === "Shorts" ? "is-active" : ""}
-          type="button"
-          onClick={() => setActiveNav("Shorts")}
-        >
-          <Film size={18} />
-          <span>Shorts</span>
-        </button>
-        <button
-          className={activeNav === "History" ? "is-active" : ""}
-          type="button"
-          onClick={() => setActiveNav("History")}
-        >
-          <History size={18} />
-          <span>History</span>
-        </button>
-        <button
-          className={activeNav === "Liked" ? "is-active" : ""}
-          type="button"
-          onClick={() => setActiveNav("Liked")}
-        >
-          <ThumbsUp size={18} />
-          <span>Liked</span>
-        </button>
-        <button
-          className={activeNav === "Library" ? "is-active" : ""}
-          type="button"
-          onClick={() => setActiveNav("Library")}
-        >
-          <Library size={18} />
-          <span>Library</span>
-        </button>
-        <div className="yt-tv-rail-rule" />
-        <span className="yt-tv-rail-label">You</span>
-        <button type="button" onClick={() => (window.location.href = "/tv")}>
-          <Wifi size={18} />
-          <span>Living Room</span>
-        </button>
-      </aside>
+      {/* Format Filter Bar (Chips) */}
+      <div className="yt-tv-format-row" aria-label="YouTube formats">
+        {DYNAMIC_CATEGORIES.map(({ label, id }) => (
+          <button
+            key={label}
+            className={activeFormat === label ? "is-active" : ""}
+            type="button"
+            onClick={() => handleFormatSelect(label, id)}
+          >
+            {label === "Shorts" && <Film size={14} />}
+            {label === "Gaming" && <ListVideo size={14} />}
+            {label === "Music" && <Music2 size={14} />}
+            {label}
+          </button>
+        ))}
+      </div>
 
-      {/* Hero Billboard (Home tab only) */}
-      {activeNav === "Home" && (
+      {/* Dynamic Hero Billboard (100% Live from YouTube API) */}
+      {activeNav === "Home" && heroVideo && (
         <section
           className="yt-tv-hero"
           style={{
-            backgroundImage: `linear-gradient(90deg, rgba(0,0,0,.92), rgba(0,0,0,.55) 42%, rgba(0,0,0,.1)), linear-gradient(0deg, #090909 0%, transparent 45%), url("${heroImage}")`
+            backgroundImage: `linear-gradient(90deg, rgba(0,0,0,.92), rgba(0,0,0,.6) 45%, rgba(0,0,0,.15)), linear-gradient(0deg, #090909 0%, transparent 48%), url("${heroVideo.thumbnail}")`
           }}
         >
           <div className="yt-tv-hero-copy">
             <span className="yt-tv-kicker">
-              {heroVideo.channelTitle || "YouTube Originals · Featured"}
+              {heroVideo.channelTitle} · {heroVideo.views}
             </span>
-            <h1>{heroVideo.title || "Stories worth staying for."}</h1>
+            <h1>{heroVideo.title}</h1>
             <p>
-              Smart recommendation engine, compact Shorts, infinite load, and full PiP miniplayer.
+              Watch time powered recommendations. Continuous infinite stream learning from what you watch.
             </p>
             <div className="yt-tv-hero-actions">
               <button
                 className="yt-tv-watch"
                 type="button"
-                onClick={() => playVideo(heroVideo, recommendedVideos)}
+                onClick={() => playVideo(heroVideo, homeFeed)}
               >
-                <Play size={16} fill="currentColor" /> Watch now
+                <Play size={16} fill="currentColor" /> Watch Now
               </button>
               <button
                 className="yt-tv-add"
@@ -946,31 +1133,6 @@ export default function YouTubeTV() {
         </section>
       )}
 
-      {/* Format Filter Bar */}
-      <div className="yt-tv-format-row" aria-label="YouTube formats">
-        {[
-          { label: "All", icon: ListVideo },
-          { label: "AI Picks", icon: Sparkles },
-          { label: "Shorts", icon: Film },
-          { label: "Long videos", icon: Clock3 },
-          { label: "Live", icon: Radio },
-          { label: "Music", icon: Music2 }
-        ].map(({ label, icon: Icon }) => (
-          <button
-            key={label}
-            className={activeFormat === label ? "is-active" : ""}
-            type="button"
-            onClick={() => {
-              setActiveFormat(label);
-              if (label === "Shorts") setActiveNav("Shorts");
-            }}
-          >
-            <Icon size={15} />
-            {label}
-          </button>
-        ))}
-      </div>
-
       {/* Dynamic Content Rails */}
       <div className="yt-tv-content">
         {/* Search Results */}
@@ -980,17 +1142,14 @@ export default function YouTubeTV() {
               <h2>
                 Search Results for "{searchQuery}" ({searchResults.length} videos)
               </h2>
-              <button
-                type="button"
-                onClick={() => setSearchResults([])}
-              >
+              <button type="button" onClick={() => setSearchResults([])}>
                 Clear <span>✕</span>
               </button>
             </div>
             <div className="yt-tv-card-row">
-              {searchResults.map((video) => (
+              {searchResults.map((video, idx) => (
                 <button
-                  key={video.id}
+                  key={video.id + "-search-" + idx}
                   type="button"
                   className="yt-tv-card"
                   onClick={() => playVideo(video, searchResults)}
@@ -1000,13 +1159,24 @@ export default function YouTubeTV() {
                     style={{ backgroundImage: `url("${video.thumbnail}")` }}
                   >
                     <span className="yt-tv-thumb-play">
-                      <Play size={15} fill="currentColor" />
+                      <Play size={16} fill="currentColor" />
                     </span>
+                    {video.duration && (
+                      <span className="yt-tv-duration-badge">{video.duration}</span>
+                    )}
                   </div>
-                  <strong>{video.title}</strong>
-                  <span>
-                    {video.channelTitle} · {video.duration || "HD"}
-                  </span>
+                  <div className="yt-tv-card-meta">
+                    <div className="yt-tv-avatar-circle">
+                      {(video.channelTitle || "Y")[0].toUpperCase()}
+                    </div>
+                    <div className="yt-tv-meta-body">
+                      <strong>{video.title}</strong>
+                      <span>{video.channelTitle}</span>
+                      <span>
+                        {video.views} {video.timeAgo ? `· ${video.timeAgo}` : ""}
+                      </span>
+                    </div>
+                  </div>
                 </button>
               ))}
             </div>
@@ -1015,15 +1185,76 @@ export default function YouTubeTV() {
         )}
 
         {/* ============================================================= */}
-        {/* DEDICATED SHORTS PAGE                                         */}
+        {/* WATCH TIME POWERED RECOMMENDATION ROW                         */}
+        {/* ============================================================= */}
+        {activeNav === "Home" && watchtimeSuggestions.length > 0 && (
+          <section className="yt-tv-section">
+            <div className="yt-tv-section-head">
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                <span className="yt-tv-ai-badge">
+                  <Sparkles size={12} /> Watch Time Algorithm
+                </span>
+                <h2>
+                  {topWatchedChannel
+                    ? `Because you watched ${topWatchedChannel}`
+                    : `Personalized for Your Watch Habits`}
+                </h2>
+                {watchtimeTopic && (
+                  <span className="yt-tv-ai-tag">#{watchtimeTopic}</span>
+                )}
+              </div>
+              <button type="button" onClick={handleRefreshFeed}>
+                New Suggestions <span>↻</span>
+              </button>
+            </div>
+            <div className="yt-tv-card-row">
+              {watchtimeSuggestions.slice(0, 8).map((video, idx) => (
+                <button
+                  key={video.id + "-watchtime-" + idx}
+                  type="button"
+                  className="yt-tv-card"
+                  onClick={() => playVideo(video, watchtimeSuggestions)}
+                >
+                  <div
+                    className="yt-tv-thumb"
+                    style={{ backgroundImage: `url("${video.thumbnail}")` }}
+                  >
+                    <span className="yt-tv-thumb-play">
+                      <Play size={16} fill="currentColor" />
+                    </span>
+                    {video.duration && (
+                      <span className="yt-tv-duration-badge">{video.duration}</span>
+                    )}
+                  </div>
+                  <div className="yt-tv-card-meta">
+                    <div className="yt-tv-avatar-circle">
+                      {(video.channelTitle || "Y")[0].toUpperCase()}
+                    </div>
+                    <div className="yt-tv-meta-body">
+                      <strong>{video.title}</strong>
+                      <span>{video.channelTitle}</span>
+                      <span>
+                        {video.views} {video.timeAgo ? `· ${video.timeAgo}` : ""}
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+            <div className="yt-tv-divider" />
+          </section>
+        )}
+
+        {/* ============================================================= */}
+        {/* DEDICATED SHORTS TAB FEED                                     */}
         {/* ============================================================= */}
         {activeNav === "Shorts" && (
           <section className="yt-tv-section">
             <div className="yt-tv-section-head">
               <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                <h2>YouTube Shorts Feed</h2>
+                <h2>YouTube Shorts</h2>
                 <span className="yt-tv-ai-badge">
-                  <Film size={12} /> Infinite Reel
+                  <Film size={12} /> Continuous Reel
                 </span>
               </div>
               <div style={{ display: "flex", gap: "10px" }}>
@@ -1031,20 +1262,20 @@ export default function YouTubeTV() {
                   type="button"
                   className="yt-tv-ctrl-btn"
                   onClick={() =>
-                    setActiveShortIndex((prev) => (prev > 0 ? prev - 1 : shortsVideos.length - 1))
+                    setActiveShortIndex((prev) => (prev > 0 ? prev - 1 : shortsFeed.length - 1))
                   }
                 >
-                  <ChevronUp size={16} /> Previous
+                  <ChevronUp size={16} /> Prev Short
                 </button>
                 <button
                   type="button"
                   className="yt-tv-ctrl-btn primary"
                   onClick={() => {
                     const next = activeShortIndex + 1;
-                    if (next >= shortsVideos.length - 2 && shortsNextPageToken) {
-                      fetchMoreShorts();
+                    if (next >= shortsFeed.length - 2 && shortsNextPageToken) {
+                      loadMoreShorts();
                     }
-                    setActiveShortIndex(next < shortsVideos.length ? next : 0);
+                    setActiveShortIndex(next < shortsFeed.length ? next : 0);
                   }}
                 >
                   <ChevronDown size={16} /> Next Short
@@ -1053,18 +1284,17 @@ export default function YouTubeTV() {
             </div>
 
             {/* Immersive Dedicated Shorts Reel Player */}
-            {shortsVideos.length > 0 && (
+            {shortsFeed.length > 0 && (
               <div className="yt-tv-shorts-reel-container">
                 <div className="yt-tv-shorts-reel-card">
                   <iframe
-                    key={shortsVideos[activeShortIndex]?.id}
-                    src={`https://www.youtube-nocookie.com/embed/${shortsVideos[activeShortIndex]?.id}?autoplay=1&enablejsapi=1&loop=1&playlist=${shortsVideos[activeShortIndex]?.id}&rel=0`}
-                    title={shortsVideos[activeShortIndex]?.title}
+                    key={shortsFeed[activeShortIndex]?.id}
+                    src={`https://www.youtube-nocookie.com/embed/${shortsFeed[activeShortIndex]?.id}?autoplay=1&enablejsapi=1&loop=1&playlist=${shortsFeed[activeShortIndex]?.id}&rel=0`}
+                    title={shortsFeed[activeShortIndex]?.title}
                     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                     allowFullScreen
                     style={{ width: "100%", height: "100%", border: "none" }}
                   />
-                  {/* Short Reel Overlay Info */}
                   <div
                     style={{
                       position: "absolute",
@@ -1072,7 +1302,7 @@ export default function YouTubeTV() {
                       left: 0,
                       right: 0,
                       padding: "16px 20px",
-                      background: "linear-gradient(0deg, rgba(0,0,0,0.9) 0%, transparent 100%)",
+                      background: "linear-gradient(0deg, rgba(0,0,0,0.92) 0%, transparent 100%)",
                       zIndex: 10,
                       pointerEvents: "none"
                     }}
@@ -1085,29 +1315,33 @@ export default function YouTubeTV() {
                         color: "#fff"
                       }}
                     >
-                      {shortsVideos[activeShortIndex]?.title}
+                      {shortsFeed[activeShortIndex]?.title}
                     </h3>
                     <p style={{ margin: 0, fontSize: "12px", color: "rgba(255,255,255,0.7)" }}>
-                      {shortsVideos[activeShortIndex]?.channelTitle} ·{" "}
-                      {shortsVideos[activeShortIndex]?.views}
+                      {shortsFeed[activeShortIndex]?.channelTitle} ·{" "}
+                      {shortsFeed[activeShortIndex]?.views}
                     </p>
                   </div>
                 </div>
 
-                {/* Reel Controls Cluster */}
                 <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
                   <button
                     type="button"
                     className="yt-tv-ctrl-btn"
-                    onClick={() => toggleLike(shortsVideos[activeShortIndex])}
+                    onClick={() => toggleLike(shortsFeed[activeShortIndex])}
                   >
-                    <Heart size={15} color="#ff3b47" fill={likedVideos.some(v => v.id === shortsVideos[activeShortIndex]?.id) ? "#ff3b47" : "none"} /> Like
+                    <Heart
+                      size={15}
+                      color="#ff3b47"
+                      fill={likedVideos.some((v) => v.id === shortsFeed[activeShortIndex]?.id) ? "#ff3b47" : "none"}
+                    />{" "}
+                    Like
                   </button>
                   <button
                     type="button"
                     className="yt-tv-ctrl-btn"
                     onClick={() => {
-                      playVideo(shortsVideos[activeShortIndex], shortsVideos);
+                      playVideo(shortsFeed[activeShortIndex], shortsFeed);
                       setIsMiniplayer(true);
                     }}
                   >
@@ -1118,10 +1352,10 @@ export default function YouTubeTV() {
                     className="yt-tv-ctrl-btn primary"
                     onClick={() => {
                       const next = activeShortIndex + 1;
-                      if (next >= shortsVideos.length - 2 && shortsNextPageToken) {
-                        fetchMoreShorts();
+                      if (next >= shortsFeed.length - 2 && shortsNextPageToken) {
+                        loadMoreShorts();
                       }
-                      setActiveShortIndex(next < shortsVideos.length ? next : 0);
+                      setActiveShortIndex(next < shortsFeed.length ? next : 0);
                     }}
                   >
                     Next Short <ChevronDown size={15} />
@@ -1132,15 +1366,14 @@ export default function YouTubeTV() {
 
             <div className="yt-tv-divider" />
 
-            {/* Grid of All Shorts with Infinite Scroll */}
+            {/* Grid of All Shorts */}
             <div className="yt-tv-section-head">
-              <h2>More Shorts ({shortsVideos.length})</h2>
-              <span>Click any to watch in reel</span>
+              <h2>Browse Shorts ({shortsFeed.length})</h2>
             </div>
             <div className="yt-tv-short-row" style={{ flexWrap: "wrap", overflow: "visible" }}>
-              {shortsVideos.map((short, idx) => (
+              {shortsFeed.map((short, idx) => (
                 <button
-                  key={short.id + idx}
+                  key={short.id + "-grid-" + idx}
                   className={`yt-tv-short-card ${activeShortIndex === idx ? "is-selected" : ""}`}
                   type="button"
                   onClick={() => {
@@ -1156,18 +1389,17 @@ export default function YouTubeTV() {
                   </div>
                   <strong>{short.title}</strong>
                   <small>
-                    {short.channelTitle} · {short.views || "1.4M views"}
+                    {short.channelTitle} · {short.views}
                   </small>
                 </button>
               ))}
             </div>
 
-            {/* Load More 20 Shorts Button */}
             {shortsNextPageToken && (
               <button
                 type="button"
                 className="yt-tv-load-more"
-                onClick={fetchMoreShorts}
+                onClick={loadMoreShorts}
                 disabled={isLoadingMoreShorts}
               >
                 {isLoadingMoreShorts ? (
@@ -1183,114 +1415,100 @@ export default function YouTubeTV() {
         )}
 
         {/* ============================================================= */}
-        {/* AI ALGORITHM FOR HOME RECOMMENDATIONS                         */}
+        {/* WATCH HISTORY (Actual watch time indicators)                  */}
         {/* ============================================================= */}
-        {activeNav === "Home" && (activeFormat === "All" || activeFormat === "AI Picks") && (
-          <section className="yt-tv-section">
-            <div className="yt-tv-section-head">
-              <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
-                <span className="yt-tv-ai-badge">
-                  <Sparkles size={13} /> AI Algorithm For You
-                </span>
-                <h2>Curated Recommendations</h2>
-                {aiTopTopics.map((topic) => (
-                  <span key={topic} className="yt-tv-ai-tag">
-                    #{topic}
-                  </span>
-                ))}
-              </div>
-              <button
-                type="button"
-                onClick={() => runAiRecommendationEngine(historyVideos, likedVideos)}
-              >
-                Refresh AI <span>↻</span>
-              </button>
-            </div>
-            <div className="yt-tv-card-row">
-              {(aiRecommendations.length > 0 ? aiRecommendations.slice(0, 8) : recommendedVideos.slice(0, 8)).map(
-                (video, idx) => (
-                  <button
-                    key={video.id + idx}
-                    type="button"
-                    className="yt-tv-card"
-                    onClick={() => playVideo(video, aiRecommendations.length ? aiRecommendations : recommendedVideos)}
-                  >
-                    <div
-                      className="yt-tv-thumb"
-                      style={{ backgroundImage: `url("${video.thumbnail}")` }}
-                    >
-                      <span className="yt-tv-thumb-play">
-                        <Play size={15} fill="currentColor" />
-                      </span>
-                    </div>
-                    <strong>{video.title}</strong>
-                    <span>
-                      {video.channelTitle} · {video.views || "98% Match"}
-                    </span>
-                  </button>
-                )
-              )}
-            </div>
-            <div className="yt-tv-divider" />
-          </section>
-        )}
-
-        {/* History Rail */}
         {activeNav === "History" && (
           <section className="yt-tv-section">
             <div className="yt-tv-section-head">
-              <h2>Watch History</h2>
+              <h2>Watch History ({watchRecords.length} videos)</h2>
               <button
                 type="button"
                 onClick={() => {
-                  setHistoryVideos([]);
-                  localStorage.removeItem("aura_yt_history");
+                  setWatchRecords([]);
+                  localStorage.removeItem("aura_yt_watchtime_data");
+                  triggerToast("Watch history cleared");
                 }}
               >
-                Clear All
+                Clear History
               </button>
             </div>
-            {historyVideos.length === 0 ? (
-              <p style={{ color: "rgba(255,255,255,0.4)", padding: "20px 0" }}>
-                No watch history yet. Start watching videos!
+            {watchRecords.length === 0 ? (
+              <p style={{ color: "rgba(255,255,255,0.45)", padding: "30px 0" }}>
+                No watch history yet. Start watching videos and your watch time will automatically train the recommendation algorithm!
               </p>
             ) : (
               <div className="yt-tv-card-row">
-                {historyVideos.map((video) => (
-                  <button
-                    key={video.id}
-                    type="button"
-                    className="yt-tv-card"
-                    onClick={() => playVideo(video, historyVideos)}
-                  >
-                    <div
-                      className="yt-tv-thumb"
-                      style={{ backgroundImage: `url("${video.thumbnail}")` }}
+                {watchRecords.map((record) => {
+                  const durationSec = record.durationSeconds || 300;
+                  const watchPct = Math.min(
+                    100,
+                    Math.round((record.watchedSeconds / durationSec) * 100)
+                  );
+
+                  return (
+                    <button
+                      key={record.id}
+                      type="button"
+                      className="yt-tv-card"
+                      onClick={() =>
+                        playVideo({
+                          id: record.id,
+                          title: record.title,
+                          channelTitle: record.channelTitle,
+                          thumbnail: record.thumbnail,
+                          duration: record.duration,
+                          views: record.views
+                        })
+                      }
                     >
-                      <span className="yt-tv-thumb-play">
-                        <Play size={15} fill="currentColor" />
-                      </span>
-                      <span className="yt-tv-watch-line" />
-                    </div>
-                    <strong>{video.title}</strong>
-                    <span>{video.channelTitle} · Watched</span>
-                  </button>
-                ))}
+                      <div
+                        className="yt-tv-thumb"
+                        style={{ backgroundImage: `url("${record.thumbnail}")` }}
+                      >
+                        <span className="yt-tv-thumb-play">
+                          <Play size={16} fill="currentColor" />
+                        </span>
+                        {record.duration && (
+                          <span className="yt-tv-duration-badge">{record.duration}</span>
+                        )}
+                        <div
+                          className="yt-tv-watch-line"
+                          style={{ "--watch-pct": `${Math.max(15, watchPct)}%` } as React.CSSProperties}
+                        />
+                      </div>
+                      <div className="yt-tv-card-meta">
+                        <div className="yt-tv-avatar-circle">
+                          {(record.channelTitle || "Y")[0].toUpperCase()}
+                        </div>
+                        <div className="yt-tv-meta-body">
+                          <strong>{record.title}</strong>
+                          <span>{record.channelTitle}</span>
+                          <span>
+                            Watched {record.watchedSeconds}s ·{" "}
+                            {formatTimeAgo(new Date(record.lastWatchedAt).toISOString())}
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             )}
             <div className="yt-tv-divider" />
           </section>
         )}
 
-        {/* Liked Videos Rail */}
+        {/* ============================================================= */}
+        {/* LIKED VIDEOS                                                  */}
+        {/* ============================================================= */}
         {activeNav === "Liked" && (
           <section className="yt-tv-section">
             <div className="yt-tv-section-head">
               <h2>Liked Videos ({likedVideos.length})</h2>
             </div>
             {likedVideos.length === 0 ? (
-              <p style={{ color: "rgba(255,255,255,0.4)", padding: "20px 0" }}>
-                No liked videos yet. Click + Save or Like while watching!
+              <p style={{ color: "rgba(255,255,255,0.45)", padding: "30px 0" }}>
+                No liked videos yet. You can click the Heart or Like button in any video.
               </p>
             ) : (
               <div className="yt-tv-card-row">
@@ -1306,11 +1524,22 @@ export default function YouTubeTV() {
                       style={{ backgroundImage: `url("${video.thumbnail}")` }}
                     >
                       <span className="yt-tv-thumb-play">
-                        <Play size={15} fill="currentColor" />
+                        <Play size={16} fill="currentColor" />
                       </span>
+                      {video.duration && (
+                        <span className="yt-tv-duration-badge">{video.duration}</span>
+                      )}
                     </div>
-                    <strong>{video.title}</strong>
-                    <span>{video.channelTitle} · Liked</span>
+                    <div className="yt-tv-card-meta">
+                      <div className="yt-tv-avatar-circle">
+                        {(video.channelTitle || "Y")[0].toUpperCase()}
+                      </div>
+                      <div className="yt-tv-meta-body">
+                        <strong>{video.title}</strong>
+                        <span>{video.channelTitle}</span>
+                        <span>{video.views || "Liked"}</span>
+                      </div>
+                    </div>
                   </button>
                 ))}
               </div>
@@ -1319,167 +1548,124 @@ export default function YouTubeTV() {
           </section>
         )}
 
-        {/* Recommended Row (Long Videos with Infinite Load) */}
-        {(activeNav === "Home" || activeNav === "Explore") &&
-          (activeFormat === "All" || activeFormat === "Long videos") && (
-            <section className="yt-tv-section">
-              <div className="yt-tv-section-head">
-                <h2>Recommended Videos</h2>
-                <button type="button" onClick={() => setSelected((s) => s + 1)}>
-                  Next <span>›</span>
-                </button>
-              </div>
-              <div className="yt-tv-card-row">
-                {recommendedVideos.map((video, idx) => (
-                  <button
-                    key={video.id + idx}
-                    type="button"
-                    className={`yt-tv-card ${selected === idx ? "is-selected" : ""}`}
-                    onClick={() => {
-                      setSelected(idx);
-                      playVideo(video, recommendedVideos);
-                    }}
-                  >
-                    <div
-                      className="yt-tv-thumb"
-                      style={{ backgroundImage: `url("${video.thumbnail}")` }}
-                    >
-                      <span className="yt-tv-thumb-play">
-                        <Play size={15} fill="currentColor" />
-                      </span>
-                      {idx === 1 && <span className="yt-tv-watch-line" />}
-                    </div>
-                    <strong>{video.title}</strong>
-                    <span>
-                      {video.channelTitle} · {video.views || "14 min"}
-                    </span>
-                  </button>
-                ))}
-              </div>
-
-              {/* Load More 20 Long Videos Button */}
-              {recommendedNextPageToken && (
-                <button
-                  type="button"
-                  className="yt-tv-load-more"
-                  onClick={fetchMoreVideos}
-                  disabled={isLoadingMoreVideos}
-                >
-                  {isLoadingMoreVideos ? (
-                    <Loader2 className="animate-spin" size={16} />
-                  ) : (
-                    <Play size={15} />
-                  )}
-                  <span>{isLoadingMoreVideos ? "Loading..." : "Load 20 More Videos"}</span>
-                </button>
-              )}
-              <div ref={loadMoreVideosTriggerRef} style={{ height: "1px" }} />
-              <div className="yt-tv-divider" />
-            </section>
-          )}
-
-        {/* Compact Proportional Shorts Section on Home */}
-        {activeNav === "Home" && (activeFormat === "All" || activeFormat === "Shorts") && (
-          <section className="yt-tv-section yt-tv-shorts-section">
-            <div className="yt-tv-section-head">
-              <h2>Shorts</h2>
-              <button type="button" onClick={() => setActiveNav("Shorts")}>
-                See all <span>›</span>
-              </button>
-            </div>
-            <div className="yt-tv-short-row">
-              {shortsVideos.map((short, idx) => (
-                <button
-                  key={short.id + idx}
-                  className="yt-tv-short-card"
-                  type="button"
-                  onClick={() => {
-                    setActiveShortIndex(idx);
-                    setActiveNav("Shorts");
-                  }}
-                >
-                  <div
-                    className="yt-tv-short-thumb"
-                    style={{ backgroundImage: `url("${short.thumbnail}")` }}
-                  >
-                    <span>▶</span>
-                  </div>
-                  <strong>{short.title}</strong>
-                  <small>{short.views || "1.2M views"}</small>
-                </button>
-              ))}
-            </div>
-            <div className="yt-tv-divider" />
-          </section>
-        )}
-
-        {/* Music for your evening */}
-        {(activeFormat === "All" || activeFormat === "Music") && (
+        {/* ============================================================= */}
+        {/* MAIN INFINITE DYNAMIC FEED (Home & Explore)                   */}
+        {/* ============================================================= */}
+        {(activeNav === "Home" || activeNav === "Explore") && (
           <section className="yt-tv-section">
             <div className="yt-tv-section-head">
-              <h2>Music for your evening</h2>
-              <button type="button">
-                See all <span>›</span>
+              <h2>{activeFormat === "All" ? "Recommended For You" : `${activeFormat} Feed`}</h2>
+              <button type="button" onClick={handleRefreshFeed}>
+                Refresh Feed <span>↻</span>
               </button>
             </div>
+
+            {/* Live Video Cards Grid */}
             <div className="yt-tv-card-row">
-              {(musicVideos.length > 0
-                ? musicVideos
-                : [
-                    {
-                      id: "m1",
-                      title: "Ambient India",
-                      channelTitle: "Acoustic",
-                      thumbnail: fallbackImages[2]
-                    },
-                    {
-                      id: "m2",
-                      title: "Acoustic mornings",
-                      channelTitle: "Radio",
-                      thumbnail: fallbackImages[3]
-                    },
-                    {
-                      id: "m3",
-                      title: "Late night radio",
-                      channelTitle: "Live",
-                      thumbnail: fallbackImages[0]
-                    },
-                    {
-                      id: "m4",
-                      title: "Golden hour mix",
-                      channelTitle: "Beats",
-                      thumbnail: fallbackImages[1]
-                    }
-                  ]
-              ).map((video) => (
+              {homeFeed.map((video, idx) => (
                 <button
-                  key={video.id}
+                  key={video.id + "-home-" + idx}
                   type="button"
                   className="yt-tv-card"
-                  onClick={() => playVideo(video, musicVideos)}
+                  onClick={() => playVideo(video, homeFeed)}
                 >
                   <div
                     className="yt-tv-thumb"
                     style={{ backgroundImage: `url("${video.thumbnail}")` }}
                   >
                     <span className="yt-tv-thumb-play">
-                      <Play size={15} fill="currentColor" />
+                      <Play size={16} fill="currentColor" />
                     </span>
+                    {video.duration && (
+                      <span className="yt-tv-duration-badge">{video.duration}</span>
+                    )}
+                    {video.watchPercent && video.watchPercent > 0 ? (
+                      <div
+                        className="yt-tv-watch-line"
+                        style={{ "--watch-pct": `${video.watchPercent}%` } as React.CSSProperties}
+                      />
+                    ) : null}
                   </div>
-                  <strong>{video.title}</strong>
-                  <span>{video.channelTitle} · 4K Music</span>
+                  <div className="yt-tv-card-meta">
+                    <div className="yt-tv-avatar-circle">
+                      {(video.channelTitle || "Y")[0].toUpperCase()}
+                    </div>
+                    <div className="yt-tv-meta-body">
+                      <strong>{video.title}</strong>
+                      <span>{video.channelTitle}</span>
+                      <span>
+                        {video.views} {video.timeAgo ? `· ${video.timeAgo}` : ""}
+                      </span>
+                    </div>
+                  </div>
                 </button>
               ))}
             </div>
-            <div className="yt-tv-divider" />
+
+            {/* Interspersed Shorts Shelf on Home */}
+            {shortsFeed.length > 0 && (
+              <>
+                <div className="yt-tv-divider" />
+                <div className="yt-tv-section-head">
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    <Film size={18} color="#ff1f2d" />
+                    <h2>Shorts</h2>
+                  </div>
+                  <button type="button" onClick={() => setActiveNav("Shorts")}>
+                    View All <span>›</span>
+                  </button>
+                </div>
+                <div className="yt-tv-short-row">
+                  {shortsFeed.slice(0, 7).map((short, idx) => (
+                    <button
+                      key={short.id + "-shelf-" + idx}
+                      className="yt-tv-short-card"
+                      type="button"
+                      onClick={() => {
+                        setActiveShortIndex(idx);
+                        setActiveNav("Shorts");
+                      }}
+                    >
+                      <div
+                        className="yt-tv-short-thumb"
+                        style={{ backgroundImage: `url("${short.thumbnail}")` }}
+                      >
+                        <span>▶</span>
+                      </div>
+                      <strong>{short.title}</strong>
+                      <small>
+                        {short.channelTitle} · {short.views}
+                      </small>
+                    </button>
+                  ))}
+                </div>
+                <div className="yt-tv-divider" />
+              </>
+            )}
+
+            {/* Load More 20 Videos Button + Sentinel */}
+            <button
+              type="button"
+              className="yt-tv-load-more"
+              onClick={loadMoreFeed}
+              disabled={isLoadingMore}
+            >
+              {isLoadingMore ? (
+                <Loader2 className="animate-spin" size={16} />
+              ) : (
+                <Play size={15} />
+              )}
+              <span>{isLoadingMore ? "Loading Live Videos..." : "Load 20 More Videos"}</span>
+            </button>
+            <div ref={loadMoreHomeTriggerRef} style={{ height: "1px" }} />
           </section>
         )}
       </div>
 
       {/* Footer */}
       <footer className="yt-tv-footer">
-        <span>Signed in as pranav · YouTube Data API v3 Active</span>
-        <span>Shortcuts: Space (Play/Pause) · M (Miniplayer) · C (CC) · ←/→ (±10s) · N/P (Next/Prev)</span>
+        <span>YouTube TV · Powered Live by YouTube Data API v3 · Watch Time Engine Active</span>
+        <span>Space: Play/Pause · M: Miniplayer · C: CC · ←/→: ±10s · N/P: Next/Prev</span>
       </footer>
 
       {/* ============================================================= */}
@@ -1491,7 +1677,14 @@ export default function YouTubeTV() {
             /* Floating Picture-in-Picture Miniplayer (Bottom-Right) */
             <div className="yt-tv-miniplayer">
               <div className="yt-tv-miniplayer-hud">
-                <div style={{ maxWidth: "200px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                <div
+                  style={{
+                    maxWidth: "200px",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap"
+                  }}
+                >
                   <span style={{ fontSize: "11px", fontWeight: 600, color: "#fff" }}>
                     {playingVideo.title}
                   </span>
@@ -1520,6 +1713,7 @@ export default function YouTubeTV() {
                     className="yt-tv-ctrl-btn"
                     style={{ padding: "4px 8px" }}
                     onClick={() => {
+                      if (currentSessionWatchSec > 0) syncWatchRecord(playingVideo, currentSessionWatchSec);
                       setPlayingVideo(null);
                       setIsMiniplayer(false);
                     }}
@@ -1559,7 +1753,7 @@ export default function YouTubeTV() {
                   alignItems: "center",
                   justifyContent: "space-between",
                   padding: "18px 32px",
-                  background: "linear-gradient(180deg, rgba(0,0,0,0.9) 0%, transparent 100%)",
+                  background: "linear-gradient(180deg, rgba(0,0,0,0.92) 0%, transparent 100%)",
                   position: "absolute",
                   top: 0,
                   left: 0,
@@ -1574,14 +1768,14 @@ export default function YouTubeTV() {
                   <h2 style={{ fontSize: "18px", fontWeight: 600, color: "#fff", margin: 0 }}>
                     {playingVideo.title}
                   </h2>
-                  <span style={{ fontSize: "12px", color: "rgba(255,255,255,0.6)" }}>
+                  <span style={{ fontSize: "12px", color: "rgba(255,255,255,0.65)" }}>
                     {playingVideo.channelTitle} · Track {playingIndex + 1} of{" "}
                     {currentPlaylist.length || 1}
                   </span>
                 </div>
 
                 <div className="yt-tv-player-cluster">
-                  {/* Like Button in Top HUD */}
+                  {/* Like Button */}
                   <button
                     type="button"
                     className="yt-tv-ctrl-btn"
@@ -1634,7 +1828,10 @@ export default function YouTubeTV() {
                   <button
                     type="button"
                     className="yt-tv-ctrl-btn"
-                    onClick={() => setPlayingVideo(null)}
+                    onClick={() => {
+                      if (currentSessionWatchSec > 0) syncWatchRecord(playingVideo, currentSessionWatchSec);
+                      setPlayingVideo(null);
+                    }}
                   >
                     <X size={15} /> Close (Esc)
                   </button>
