@@ -1,56 +1,56 @@
 import { ArrowUpRight, Play } from "lucide-react";
 import { type CSSProperties, useEffect, useState } from "react";
 
-const logoLetters = ["Y", "o", "u", "T", "u", "b", "e"];
+const wordmark = ["Y", "O", "U", "T", "U", "B", "E"];
 
 export default function YouTubeSplash() {
-  const [ready, setReady] = useState(false);
+  const [entered, setEntered] = useState(false);
 
-  const enterYouTube = () => window.location.assign("/youtube");
+  const enter = () => {
+    if (entered) return;
+    setEntered(true);
+    window.setTimeout(() => window.location.assign("/youtube"), 420);
+  };
 
   useEffect(() => {
-    const revealTimer = window.setTimeout(() => setReady(true), 180);
-    const redirectTimer = window.setTimeout(enterYouTube, 4600);
-    return () => {
-      window.clearTimeout(revealTimer);
-      window.clearTimeout(redirectTimer);
-    };
+    const timer = window.setTimeout(enter, 5200);
+    return () => window.clearTimeout(timer);
   }, []);
 
   return (
-    <main className={`youtube-splash youtube-logo-splash ${ready ? "is-ready" : ""}`} onClick={enterYouTube}>
-      <div className="youtube-splash-grain" />
-      <div className="youtube-logo-halo halo-one" />
-      <div className="youtube-logo-halo halo-two" />
-      <div className="youtube-splash-topline">
-        <span className="youtube-splash-logo"><Play size={13} fill="currentColor" /></span>
-        <span>TV / 01</span>
-        <span className="youtube-splash-index">AURA CAST</span>
+    <main className={`yt-intro-splash ${entered ? "is-leaving" : ""}`} onClick={enter}>
+      <div className="yt-intro-splash__red-field" />
+      <div className="yt-intro-splash__scanline" />
+      <div className="yt-intro-splash__topbar">
+        <span className="yt-intro-splash__serial">YT–001 / PRANAV</span>
+        <span className="yt-intro-splash__edition">A new way to watch</span>
       </div>
 
-      <section className="youtube-logo-stage" aria-label="YouTube by pranav splash screen">
-        <div className="youtube-big-mark">
-          <span className="youtube-big-mark-shape"><Play size={clampIconSize()} fill="currentColor" /></span>
-          <span className="youtube-big-mark-wordmark">
-            {logoLetters.map((letter, index) => <i key={`${letter}-${index}`} style={{ "--logo-index": index } as CSSProperties}>{letter}</i>)}
-          </span>
+      <section className="yt-intro-splash__composition" aria-label="YouTube by pranav">
+        <div className="yt-intro-splash__side-note">PLAY / PAUSE / REPEAT</div>
+        <div className="yt-intro-splash__mark-wrap">
+          <div className="yt-intro-splash__play-tile">
+            <Play className="yt-intro-splash__play" size={74} fill="currentColor" strokeWidth={1.5} />
+            <span className="yt-intro-splash__tile-corner">01</span>
+          </div>
+          <div className="yt-intro-splash__wordmark" aria-label="YouTube">
+            {wordmark.map((letter, index) => <span key={`${letter}-${index}`} style={{ "--yt-letter": index } as CSSProperties}>{letter}</span>)}
+          </div>
         </div>
-        <div className="youtube-by-pranav"><span /> by pranav <span /></div>
-        <p className="youtube-logo-caption">Your screen. Your next watch.</p>
-        <button className="youtube-splash-enter youtube-logo-enter" type="button" onClick={(event) => { event.stopPropagation(); enterYouTube(); }}>
-          <span>Enter YouTube TV</span><ArrowUpRight size={16} />
-        </button>
+        <div className="yt-intro-splash__signature">
+          <span className="yt-intro-splash__signature-rule" />
+          <span>by pranav</span>
+        </div>
+        <p className="yt-intro-splash__manifesto">Everything you want to watch,<br />in one quiet place.</p>
       </section>
 
-      <div className="youtube-splash-footer youtube-logo-footer">
-        <span>Loading your viewing room</span>
-        <span className="youtube-splash-progress"><i /></span>
-        <span>Tap to enter</span>
+      <div className="yt-intro-splash__bottom">
+        <span>Press anywhere to enter</span>
+        <span className="yt-intro-splash__progress"><i /></span>
+        <button type="button" onClick={(event) => { event.stopPropagation(); enter(); }}>
+          Enter <ArrowUpRight size={17} />
+        </button>
       </div>
     </main>
   );
-}
-
-function clampIconSize() {
-  return typeof window !== "undefined" && window.innerWidth < 600 ? 27 : 42;
 }
