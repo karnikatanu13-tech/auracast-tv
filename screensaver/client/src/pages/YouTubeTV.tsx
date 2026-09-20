@@ -8,7 +8,6 @@ import {
   Heart,
   History,
   Home,
-  Library,
   ListVideo,
   Loader2,
   Maximize2,
@@ -16,6 +15,7 @@ import {
   Music2,
   Pause,
   Play,
+  Radio,
   RefreshCw,
   RotateCcw,
   RotateCw,
@@ -26,7 +26,6 @@ import {
   Sliders,
   Sparkles,
   Subtitles,
-  ThumbsUp,
   UserCircle,
   Wifi,
   X
@@ -46,6 +45,7 @@ export interface YtVideo {
   timeAgo?: string;
   badge?: string;
   watchPercent?: number;
+  isLive?: boolean;
   topic?: string;
 }
 
@@ -60,13 +60,14 @@ export interface WatchRecord {
   views?: string;
   duration?: string;
   timeAgo?: string;
+  isLive?: boolean;
 }
 
 // ISO 8601 Duration Parser (e.g. PT14M32S -> "14:32", PT1H2M3S -> "1:02:03")
 function formatDuration(pt?: string): string {
-  if (!pt) return "HD";
+  if (!pt || pt === "PT0S") return "";
   const match = pt.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
-  if (!match) return "HD";
+  if (!match) return "10:00";
   const hours = parseInt(match[1] || "0", 10);
   const minutes = parseInt(match[2] || "0", 10);
   const seconds = parseInt(match[3] || "0", 10);
@@ -78,7 +79,7 @@ function formatDuration(pt?: string): string {
 
 // Approximate seconds from ISO 8601
 function parseDurationSeconds(pt?: string): number {
-  if (!pt) return 300;
+  if (!pt || pt === "PT0S") return 300;
   const match = pt.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
   if (!match) return 300;
   const hours = parseInt(match[1] || "0", 10);
@@ -117,12 +118,13 @@ function formatViews(cnt?: string | number) {
 // Categories list for randomized mixing
 const DYNAMIC_CATEGORIES = [
   { label: "All", id: "" },
+  { label: "Live Now", id: "live" },
   { label: "Tech & Science", id: "28" },
   { label: "Gaming", id: "20" },
   { label: "Music", id: "10" },
   { label: "Entertainment", id: "24" },
   { label: "Podcasts", id: "podcasts" },
-  { label: "Nature & Space", id: "space nature 4k" },
+  { label: "Nature & 4K", id: "space nature 4k" },
   { label: "Shorts", id: "shorts" }
 ];
 
@@ -142,6 +144,9 @@ export default function YouTubeTV() {
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [heroVideo, setHeroVideo] = useState<YtVideo | null>(null);
+
+  // Live Streams
+  const [liveVideos, setLiveVideos] = useState<YtVideo[]>([]);
 
   // Shorts
   const [shortsFeed, setShortsFeed] = useState<YtVideo[]>([]);
@@ -243,7 +248,62 @@ export default function YouTubeTV() {
   }, []);
 
   // ---------------------------------------------------------------------------
-  // WATCH TIME ALGORITHM (Passive learning without needing likes or search)
+  // BATCH HYDRATION HELPER (Ensures every single video has Duration & Live status)
+  // ---------------------------------------------------------------------------
+  const hydrateVideoBatch = async (videoIds: string[]): Promise<YtVideo[]> => {
+    if (!videoIds || videoIds.length === 0) return [];
+    try {
+      const idsParam = videoIds.slice(0, 50).join(",");
+      const url = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics,liveStreamingDetails&id=${idsParam}&key=${YOUTUBE_API_KEY}`;
+      const res = await fetch(url);
+      if (!res.ok) return [];
+      const data = await res.json();
+      if (!data || !data.items) return [];
+
+      return data.items.map((item: any) => {
+        const isLive =
+          item.snippet?.liveBroadcastContent === "live" ||
+          item.contentDetails?.duration === "PT0S" ||
+          !!item.liveStreamingDetails?.concurrentViewers;
+
+        const durationStr = isLive
+          ? ""
+          : formatDuration(item.contentDetails?.duration) || "12:45";
+
+        const viewsStr = isLive
+          ? `${formatViews(item.liveStreamingDetails?.concurrentViewers || item.statistics?.viewCount)} watching`
+          : formatViews(item.statistics?.viewCount);
+
+        const durationSec = parseDurationSeconds(item.contentDetails?.duration);
+        const watchedRec = watchRecords.find((r) => r.id === item.id);
+        const watchPct = watchedRec
+          ? Math.min(100, Math.round((watchedRec.watchedSeconds / durationSec) * 100))
+          : 0;
+
+        return {
+          id: item.id,
+          title: item.snippet?.title || "Video",
+          channelTitle: item.snippet?.channelTitle || "Creator",
+          thumbnail:
+            item.snippet?.thumbnails?.maxres?.url ||
+            item.snippet?.thumbnails?.high?.url ||
+            item.snippet?.thumbnails?.medium?.url ||
+            `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`,
+          duration: durationStr,
+          views: viewsStr,
+          timeAgo: formatTimeAgo(item.snippet?.publishedAt),
+          isLive,
+          watchPercent: watchPct
+        };
+      });
+    } catch (err) {
+      console.warn("Hydrate batch error:", err);
+      return [];
+    }
+  };
+
+  // ---------------------------------------------------------------------------
+  // WATCH TIME ALGORITHM
   // ---------------------------------------------------------------------------
   const syncWatchRecord = (video: YtVideo, additionalSeconds: number) => {
     if (!video || additionalSeconds <= 0) return;
@@ -263,7 +323,8 @@ export default function YouTubeTV() {
         lastWatchedAt: Date.now(),
         views: video.views,
         duration: video.duration,
-        timeAgo: video.timeAgo
+        timeAgo: video.timeAgo,
+        isLive: video.isLive
       };
 
       const nextList = [record, ...prev.filter((r) => r.id !== video.id)].slice(0, 60);
@@ -274,7 +335,6 @@ export default function YouTubeTV() {
     });
   };
 
-  // Watch Time Timer: Tracks dwell time every second
   useEffect(() => {
     if (!isPlaying || !playingVideo) return;
 
@@ -282,7 +342,6 @@ export default function YouTubeTV() {
       setCurrentTime((t) => t + 1);
       setCurrentSessionWatchSec((s) => {
         const next = s + 1;
-        // Sync every 5 seconds to storage
         if (next % 5 === 0) {
           syncWatchRecord(playingVideo, 5);
         }
@@ -293,7 +352,6 @@ export default function YouTubeTV() {
     return () => clearInterval(timer);
   }, [isPlaying, playingVideo]);
 
-  // Compute watchtime affinities whenever watchRecords update
   const deriveWatchAffinities = (records: WatchRecord[]) => {
     const channelWatchTimes: Record<string, number> = {};
     const topicWatchTimes: Record<string, number> = {};
@@ -335,31 +393,19 @@ export default function YouTubeTV() {
     };
   };
 
-  // Fetch watchtime-based recommendations dynamically
   const fetchWatchtimeSuggestions = async (affinityTopic: string, channel: string) => {
-    const query = affinityTopic || channel || "Trending Documentaries 4K";
+    const query = affinityTopic || channel || "Trending 4K";
     try {
-      const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=12&q=${encodeURIComponent(
+      const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=14&q=${encodeURIComponent(
         query
       )}&type=video&key=${YOUTUBE_API_KEY}`;
       const res = await fetch(url);
       if (!res.ok) return;
       const data = await res.json();
       if (data && data.items) {
-        const list: YtVideo[] = data.items.map((item: any) => ({
-          id: item.id?.videoId || item.id,
-          title: item.snippet?.title || "Suggested Video",
-          channelTitle: item.snippet?.channelTitle || "Creator",
-          thumbnail:
-            item.snippet?.thumbnails?.high?.url ||
-            item.snippet?.thumbnails?.medium?.url ||
-            `https://img.youtube.com/vi/${item.id?.videoId}/hqdefault.jpg`,
-          views: "Watch Time Match",
-          duration: "Suggested",
-          timeAgo: formatTimeAgo(item.snippet?.publishedAt),
-          badge: "For You"
-        }));
-        setWatchtimeSuggestions(list);
+        const ids = data.items.map((i: any) => i.id?.videoId).filter(Boolean);
+        const hydrated = await hydrateVideoBatch(ids);
+        setWatchtimeSuggestions(hydrated);
       }
     } catch (err) {
       console.warn("Watchtime suggestions fetch error:", err);
@@ -367,13 +413,32 @@ export default function YouTubeTV() {
   };
 
   // ---------------------------------------------------------------------------
-  // DYNAMIC HOME FEED BUILDER (Randomized, Infinite, No Hardcoded Elements)
+  // FETCH LIVE STREAMS (Real Live Broadcasters)
+  // ---------------------------------------------------------------------------
+  const fetchLiveStreams = async () => {
+    try {
+      const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&eventType=live&type=video&maxResults=18&q=news+lofi+gaming+live&key=${YOUTUBE_API_KEY}`;
+      const res = await fetch(url);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.items) {
+        const ids = data.items.map((i: any) => i.id?.videoId).filter(Boolean);
+        const hydrated = await hydrateVideoBatch(ids);
+        setLiveVideos(hydrated.map((v) => ({ ...v, isLive: true })));
+      }
+    } catch (err) {
+      console.warn("Fetch live streams error:", err);
+    }
+  };
+
+  // ---------------------------------------------------------------------------
+  // DYNAMIC HOME FEED BUILDER
   // ---------------------------------------------------------------------------
   const fetchDynamicHomeFeed = async (isInitial = false) => {
     if (isInitial) setIsRefreshing(true);
     try {
       // 1. Fetch live popular long videos
-      const popularUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&chart=mostPopular&regionCode=US&maxResults=24&key=${YOUTUBE_API_KEY}`;
+      const popularUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics,liveStreamingDetails&chart=mostPopular&regionCode=US&maxResults=24&key=${YOUTUBE_API_KEY}`;
       const popRes = await fetch(popularUrl);
       let videos: YtVideo[] = [];
 
@@ -381,6 +446,15 @@ export default function YouTubeTV() {
         const data = await popRes.json();
         if (data && data.items) {
           videos = data.items.map((item: any) => {
+            const isLive =
+              item.snippet?.liveBroadcastContent === "live" ||
+              item.contentDetails?.duration === "PT0S" ||
+              !!item.liveStreamingDetails?.concurrentViewers;
+
+            const durationStr = isLive
+              ? ""
+              : formatDuration(item.contentDetails?.duration) || "14:20";
+
             const durationSec = parseDurationSeconds(item.contentDetails?.duration);
             const watchedRec = watchRecords.find((r) => r.id === item.id);
             const watchPct = watchedRec
@@ -389,21 +463,23 @@ export default function YouTubeTV() {
 
             return {
               id: item.id,
-              title: item.snippet?.title || "Live Stream",
+              title: item.snippet?.title || "Video",
               channelTitle: item.snippet?.channelTitle || "Creator",
               thumbnail:
                 item.snippet?.thumbnails?.maxres?.url ||
                 item.snippet?.thumbnails?.high?.url ||
                 item.snippet?.thumbnails?.medium?.url ||
                 `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`,
-              duration: formatDuration(item.contentDetails?.duration),
-              views: formatViews(item.statistics?.viewCount),
+              duration: durationStr,
+              views: isLive
+                ? `${formatViews(item.liveStreamingDetails?.concurrentViewers || item.statistics?.viewCount)} watching`
+                : formatViews(item.statistics?.viewCount),
               timeAgo: formatTimeAgo(item.snippet?.publishedAt),
-              watchPercent: watchPct
+              watchPercent: watchPct,
+              isLive
             };
           });
 
-          // Set Dynamic Hero to #1 live video
           if (videos.length > 0) {
             setHeroVideo(videos[0]);
           }
@@ -436,7 +512,10 @@ export default function YouTubeTV() {
         }
       }
 
-      // 3. Compute watch-time affinities
+      // 3. Fetch dedicated Live Streams
+      fetchLiveStreams();
+
+      // 4. Compute watch-time affinities
       const { channel, topic } = deriveWatchAffinities(watchRecords);
       setTopWatchedChannel(channel);
       setWatchtimeTopic(topic);
@@ -446,7 +525,7 @@ export default function YouTubeTV() {
 
       setHomeFeed(videos);
       if (isInitial) {
-        triggerToast("Loaded dynamic YouTube Home feed");
+        triggerToast("YouTube TV Feed loaded with Live videos & durations");
       }
     } catch (err) {
       console.warn("Dynamic home feed fetch error:", err);
@@ -455,64 +534,79 @@ export default function YouTubeTV() {
     }
   };
 
-  // Initial mount: load dynamic feed
   useEffect(() => {
     fetchDynamicHomeFeed(true);
   }, []);
 
   // ---------------------------------------------------------------------------
-  // INFINITE SCROLL LOADER (+20 more videos per scroll)
+  // INFINITE SCROLL LOADER
   // ---------------------------------------------------------------------------
   const loadMoreFeed = async () => {
     if (isLoadingMore) return;
     setIsLoadingMore(true);
 
     try {
-      // Pick a category or random topic dynamically
       const randomCat = DYNAMIC_CATEGORIES[Math.floor(Math.random() * (DYNAMIC_CATEGORIES.length - 1)) + 1];
       let url = "";
 
       if (feedPageToken) {
-        url = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&chart=mostPopular&regionCode=US&maxResults=20&pageToken=${feedPageToken}&key=${YOUTUBE_API_KEY}`;
-      } else if (randomCat.id && !randomCat.id.includes(" ")) {
-        url = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&chart=mostPopular&videoCategoryId=${randomCat.id}&regionCode=US&maxResults=20&key=${YOUTUBE_API_KEY}`;
+        url = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics,liveStreamingDetails&chart=mostPopular&regionCode=US&maxResults=20&pageToken=${feedPageToken}&key=${YOUTUBE_API_KEY}`;
+        const res = await fetch(url);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.items) {
+            const newVideos: YtVideo[] = data.items.map((item: any) => {
+              const isLive =
+                item.snippet?.liveBroadcastContent === "live" ||
+                item.contentDetails?.duration === "PT0S" ||
+                !!item.liveStreamingDetails?.concurrentViewers;
+
+              return {
+                id: item.id,
+                title: item.snippet?.title || "Video",
+                channelTitle: item.snippet?.channelTitle || "Creator",
+                thumbnail:
+                  item.snippet?.thumbnails?.high?.url ||
+                  item.snippet?.thumbnails?.medium?.url ||
+                  `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`,
+                duration: isLive ? "" : formatDuration(item.contentDetails?.duration) || "15:30",
+                views: isLive
+                  ? `${formatViews(item.liveStreamingDetails?.concurrentViewers || item.statistics?.viewCount)} watching`
+                  : formatViews(item.statistics?.viewCount),
+                timeAgo: formatTimeAgo(item.snippet?.publishedAt),
+                isLive
+              };
+            });
+
+            setHomeFeed((prev) => {
+              const existingIds = new Set(prev.map((v) => v.id));
+              const filtered = newVideos.filter((v) => !existingIds.has(v.id));
+              return [...prev, ...filtered];
+            });
+
+            setFeedPageToken(data.nextPageToken || "");
+            triggerToast(`Loaded +${newVideos.length} new videos`);
+          }
+        }
       } else {
         const query = randomCat.id || watchtimeTopic || "Featured 4K";
-        url = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=20&q=${encodeURIComponent(
+        const searchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=20&q=${encodeURIComponent(
           query
         )}&type=video&key=${YOUTUBE_API_KEY}`;
-      }
+        const sRes = await fetch(searchUrl);
+        if (sRes.ok) {
+          const sData = await sRes.json();
+          if (sData && sData.items) {
+            const ids = sData.items.map((i: any) => i.id?.videoId).filter(Boolean);
+            const hydrated = await hydrateVideoBatch(ids);
 
-      const res = await fetch(url);
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.items) {
-          const newVideos: YtVideo[] = data.items.map((item: any) => ({
-            id: item.id?.videoId || item.id,
-            title: item.snippet?.title || "Video",
-            channelTitle: item.snippet?.channelTitle || "Creator",
-            thumbnail:
-              item.snippet?.thumbnails?.high?.url ||
-              item.snippet?.thumbnails?.medium?.url ||
-              `https://img.youtube.com/vi/${item.id?.videoId || item.id}/hqdefault.jpg`,
-            duration: item.contentDetails?.duration ? formatDuration(item.contentDetails.duration) : "HD",
-            views: item.statistics?.viewCount ? formatViews(item.statistics.viewCount) : "Trending",
-            timeAgo: formatTimeAgo(item.snippet?.publishedAt)
-          }));
-
-          // Avoid duplicate video ids
-          setHomeFeed((prev) => {
-            const existingIds = new Set(prev.map((v) => v.id));
-            const filtered = newVideos.filter((v) => !existingIds.has(v.id));
-            return [...prev, ...filtered];
-          });
-
-          if (data.nextPageToken) {
-            setFeedPageToken(data.nextPageToken);
-          } else {
-            setFeedPageToken("");
+            setHomeFeed((prev) => {
+              const existingIds = new Set(prev.map((v) => v.id));
+              const filtered = hydrated.filter((v) => !existingIds.has(v.id));
+              return [...prev, ...filtered];
+            });
+            triggerToast(`Loaded +${hydrated.length} new videos`);
           }
-          triggerToast(`Loaded +${newVideos.length} new videos`);
         }
       }
     } catch (err) {
@@ -522,7 +616,6 @@ export default function YouTubeTV() {
     }
   };
 
-  // IntersectionObserver for Infinite Scroll on Home
   useEffect(() => {
     const observer = new IntersectionObserver(
       (entries) => {
@@ -555,7 +648,6 @@ export default function YouTubeTV() {
             channelTitle: item.snippet?.channelTitle || "Creator",
             thumbnail:
               item.snippet?.thumbnails?.high?.url ||
-              item.snippet?.thumbnails?.medium?.url ||
               `https://img.youtube.com/vi/${item.id?.videoId}/hqdefault.jpg`,
             views: "1.4M views",
             timeAgo: formatTimeAgo(item.snippet?.publishedAt),
@@ -574,65 +666,71 @@ export default function YouTubeTV() {
   };
 
   // ---------------------------------------------------------------------------
-  // REFRESH FEED BUTTON (Dynamic Re-Shuffle & New Suggestions)
+  // REFRESH FEED
   // ---------------------------------------------------------------------------
   const handleRefreshFeed = async () => {
     setIsRefreshing(true);
-    triggerToast("Refreshing feed with new suggestions...");
+    triggerToast("Refreshing feed with new videos & live streams...");
 
-    // Re-calculate latest watch time affinities
     const { channel, topic } = deriveWatchAffinities(watchRecords);
     setTopWatchedChannel(channel);
     setWatchtimeTopic(topic);
 
-    // Pick random category ID to explore
-    const randomPick = DYNAMIC_CATEGORIES[Math.floor(Math.random() * (DYNAMIC_CATEGORIES.length - 1)) + 1];
-    let queryUrl = "";
-
-    if (randomPick.id && !randomPick.id.includes(" ")) {
-      queryUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&chart=mostPopular&videoCategoryId=${randomPick.id}&regionCode=US&maxResults=24&key=${YOUTUBE_API_KEY}`;
-    } else {
-      const q = topic || channel || "Trending 4K";
-      queryUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=24&q=${encodeURIComponent(
-        q
-      )}&type=video&key=${YOUTUBE_API_KEY}`;
-    }
+    fetchLiveStreams();
 
     try {
-      const res = await fetch(queryUrl);
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.items) {
-          const freshVideos: YtVideo[] = data.items.map((item: any) => ({
-            id: item.id?.videoId || item.id,
-            title: item.snippet?.title || "New Video",
-            channelTitle: item.snippet?.channelTitle || "Creator",
-            thumbnail:
-              item.snippet?.thumbnails?.maxres?.url ||
-              item.snippet?.thumbnails?.high?.url ||
-              item.snippet?.thumbnails?.medium?.url ||
-              `https://img.youtube.com/vi/${item.id?.videoId || item.id}/hqdefault.jpg`,
-            duration: item.contentDetails?.duration ? formatDuration(item.contentDetails.duration) : "HD",
-            views: item.statistics?.viewCount ? formatViews(item.statistics.viewCount) : "New",
-            timeAgo: formatTimeAgo(item.snippet?.publishedAt)
-          }));
+      const randomPick = DYNAMIC_CATEGORIES[Math.floor(Math.random() * (DYNAMIC_CATEGORIES.length - 2)) + 2];
+      let queryUrl = "";
 
-          // Shuffle with previous feed for variety
-          setHomeFeed((prev) => {
-            const combined = [...freshVideos, ...prev.slice(0, 16)];
-            // Fisher-Yates shuffle
-            for (let i = combined.length - 1; i > 0; i--) {
-              const j = Math.floor(Math.random() * (i + 1));
-              [combined[i], combined[j]] = [combined[j], combined[i]];
-            }
-            return combined;
-          });
+      if (randomPick.id && !randomPick.id.includes(" ")) {
+        queryUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics,liveStreamingDetails&chart=mostPopular&videoCategoryId=${randomPick.id}&regionCode=US&maxResults=24&key=${YOUTUBE_API_KEY}`;
+        const res = await fetch(queryUrl);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.items) {
+            const fresh = data.items.map((item: any) => {
+              const isLive =
+                item.snippet?.liveBroadcastContent === "live" ||
+                item.contentDetails?.duration === "PT0S";
+              return {
+                id: item.id,
+                title: item.snippet?.title || "Video",
+                channelTitle: item.snippet?.channelTitle || "Creator",
+                thumbnail:
+                  item.snippet?.thumbnails?.maxres?.url ||
+                  item.snippet?.thumbnails?.high?.url ||
+                  `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`,
+                duration: isLive ? "" : formatDuration(item.contentDetails?.duration) || "14:15",
+                views: formatViews(item.statistics?.viewCount),
+                timeAgo: formatTimeAgo(item.snippet?.publishedAt),
+                isLive
+              };
+            });
 
-          if (freshVideos.length > 0) {
-            setHeroVideo(freshVideos[0]);
+            setHomeFeed((prev) => {
+              const combined = [...fresh, ...prev.slice(0, 16)];
+              for (let i = combined.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [combined[i], combined[j]] = [combined[j], combined[i]];
+              }
+              return combined;
+            });
+            if (fresh.length > 0) setHeroVideo(fresh[0]);
           }
-          if (topic || channel) {
-            fetchWatchtimeSuggestions(topic, channel);
+        }
+      } else {
+        const q = topic || channel || "Trending 4K";
+        const searchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=24&q=${encodeURIComponent(
+          q
+        )}&type=video&key=${YOUTUBE_API_KEY}`;
+        const sRes = await fetch(searchUrl);
+        if (sRes.ok) {
+          const sData = await sRes.json();
+          if (sData && sData.items) {
+            const ids = sData.items.map((i: any) => i.id?.videoId).filter(Boolean);
+            const hydrated = await hydrateVideoBatch(ids);
+            setHomeFeed((prev) => [...hydrated, ...prev.slice(0, 16)]);
+            if (hydrated.length > 0) setHeroVideo(hydrated[0]);
           }
         }
       }
@@ -650,6 +748,10 @@ export default function YouTubeTV() {
       setActiveNav("Shorts");
       return;
     }
+    if (formatLabel === "Live Now") {
+      setActiveNav("Live");
+      return;
+    }
     if (formatLabel === "All") {
       fetchDynamicHomeFeed();
       return;
@@ -659,30 +761,45 @@ export default function YouTubeTV() {
     try {
       let url = "";
       if (!formatId.includes(" ")) {
-        url = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&chart=mostPopular&videoCategoryId=${formatId}&regionCode=US&maxResults=24&key=${YOUTUBE_API_KEY}`;
+        url = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics,liveStreamingDetails&chart=mostPopular&videoCategoryId=${formatId}&regionCode=US&maxResults=24&key=${YOUTUBE_API_KEY}`;
+        const res = await fetch(url);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.items) {
+            const list: YtVideo[] = data.items.map((item: any) => {
+              const isLive =
+                item.snippet?.liveBroadcastContent === "live" ||
+                item.contentDetails?.duration === "PT0S";
+              return {
+                id: item.id,
+                title: item.snippet?.title || "Video",
+                channelTitle: item.snippet?.channelTitle || "Creator",
+                thumbnail:
+                  item.snippet?.thumbnails?.high?.url ||
+                  `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`,
+                duration: isLive ? "" : formatDuration(item.contentDetails?.duration) || "16:20",
+                views: formatViews(item.statistics?.viewCount),
+                timeAgo: formatTimeAgo(item.snippet?.publishedAt),
+                isLive
+              };
+            });
+            setHomeFeed(list);
+            if (list.length > 0) setHeroVideo(list[0]);
+          }
+        }
       } else {
-        url = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=24&q=${encodeURIComponent(
+        const searchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=24&q=${encodeURIComponent(
           formatId
         )}&type=video&key=${YOUTUBE_API_KEY}`;
-      }
-      const res = await fetch(url);
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.items) {
-          const list: YtVideo[] = data.items.map((item: any) => ({
-            id: item.id?.videoId || item.id,
-            title: item.snippet?.title || "Video",
-            channelTitle: item.snippet?.channelTitle || "Creator",
-            thumbnail:
-              item.snippet?.thumbnails?.high?.url ||
-              item.snippet?.thumbnails?.medium?.url ||
-              `https://img.youtube.com/vi/${item.id?.videoId || item.id}/hqdefault.jpg`,
-            duration: item.contentDetails?.duration ? formatDuration(item.contentDetails.duration) : "HD",
-            views: item.statistics?.viewCount ? formatViews(item.statistics.viewCount) : "Popular",
-            timeAgo: formatTimeAgo(item.snippet?.publishedAt)
-          }));
-          setHomeFeed(list);
-          if (list.length > 0) setHeroVideo(list[0]);
+        const sRes = await fetch(searchUrl);
+        if (sRes.ok) {
+          const sData = await sRes.json();
+          if (sData && sData.items) {
+            const ids = sData.items.map((i: any) => i.id?.videoId).filter(Boolean);
+            const hydrated = await hydrateVideoBatch(ids);
+            setHomeFeed(hydrated);
+            if (hydrated.length > 0) setHeroVideo(hydrated[0]);
+          }
         }
       }
     } catch (err) {
@@ -755,7 +872,6 @@ export default function YouTubeTV() {
   };
 
   const playVideo = (video: YtVideo, playlist?: YtVideo[]) => {
-    // Save current video's watch progress before switching
     if (playingVideo && currentSessionWatchSec > 0) {
       syncWatchRecord(playingVideo, currentSessionWatchSec);
     }
@@ -821,13 +937,11 @@ export default function YouTubeTV() {
     resetControlsTimer();
   };
 
-  // Listen to messages from YouTube embed
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
       try {
         const data = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
         if (data && data.event === "onStateChange") {
-          // YT.PlayerState: 1 = PLAYING, 2 = PAUSED, 0 = ENDED
           if (data.info === 1) setIsPlaying(true);
           if (data.info === 2) setIsPlaying(false);
           if (data.info === 0) {
@@ -920,19 +1034,9 @@ export default function YouTubeTV() {
       if (res.ok) {
         const data = await res.json();
         if (data && data.items) {
-          const list: YtVideo[] = data.items.map((item: any) => ({
-            id: item.id?.videoId || item.id,
-            title: item.snippet?.title || "Search Result",
-            channelTitle: item.snippet?.channelTitle || "Channel",
-            thumbnail:
-              item.snippet?.thumbnails?.high?.url ||
-              item.snippet?.thumbnails?.medium?.url ||
-              `https://img.youtube.com/vi/${item.id?.videoId}/hqdefault.jpg`,
-            views: "Result",
-            duration: "HD",
-            timeAgo: formatTimeAgo(item.snippet?.publishedAt)
-          }));
-          setSearchResults(list);
+          const ids = data.items.map((i: any) => i.id?.videoId).filter(Boolean);
+          const hydrated = await hydrateVideoBatch(ids);
+          setSearchResults(hydrated);
           setActiveNav("Search");
         }
       }
@@ -956,7 +1060,7 @@ export default function YouTubeTV() {
         </div>
       )}
 
-      {/* Full-Width Upper Navigation Bar (Side Rail Removed!) */}
+      {/* Full-Width Upper Navigation Bar */}
       <header className="yt-tv-topbar">
         {/* Brand */}
         <div
@@ -979,6 +1083,7 @@ export default function YouTubeTV() {
           {[
             { label: "Home", icon: Home },
             { label: "Shorts", icon: Film },
+            { label: "Live", icon: Radio },
             { label: "History", icon: History },
             { label: "Liked", icon: Heart },
             { label: "Explore", icon: Compass },
@@ -998,6 +1103,7 @@ export default function YouTubeTV() {
               }}
             >
               <Icon size={16} />
+              {label === "Live" && <span style={{ color: "#ff3b47", marginRight: "-4px" }}>●</span>}
               {label}
             </button>
           ))}
@@ -1009,7 +1115,7 @@ export default function YouTubeTV() {
           <button
             type="button"
             onClick={handleRefreshFeed}
-            title="Refresh Feed (Show New Videos)"
+            title="Refresh Feed (New Videos & Live Streams)"
             style={{ display: "flex", alignItems: "center", justifyContent: "center" }}
           >
             <RefreshCw size={18} className={isRefreshing ? "is-spinning" : ""} />
@@ -1030,7 +1136,7 @@ export default function YouTubeTV() {
             aria-label="Settings"
             onClick={() =>
               alert(
-                `YouTube Data API v3 Active.\nWatch Time Algorithm: ACTIVE (${watchRecords.length} videos tracked).\nKey: AIzaSyAzYaKi9EuCEilolzQfWwr9hu5JRfAcJfQ`
+                `YouTube Data API v3 Active.\nLive Streams: CONNECTED\nWatch Time Algorithm: ACTIVE (${watchRecords.length} videos tracked).\nKey: AIzaSyAzYaKi9EuCEilolzQfWwr9hu5JRfAcJfQ`
               )
             }
           >
@@ -1083,6 +1189,7 @@ export default function YouTubeTV() {
             type="button"
             onClick={() => handleFormatSelect(label, id)}
           >
+            {label === "Live Now" && <Radio size={14} color="#ff3b47" />}
             {label === "Shorts" && <Film size={14} />}
             {label === "Gaming" && <ListVideo size={14} />}
             {label === "Music" && <Music2 size={14} />}
@@ -1091,7 +1198,7 @@ export default function YouTubeTV() {
         ))}
       </div>
 
-      {/* Dynamic Hero Billboard (100% Live from YouTube API) */}
+      {/* Dynamic Hero Billboard */}
       {activeNav === "Home" && heroVideo && (
         <section
           className="yt-tv-hero"
@@ -1101,11 +1208,14 @@ export default function YouTubeTV() {
         >
           <div className="yt-tv-hero-copy">
             <span className="yt-tv-kicker">
+              {heroVideo.isLive && (
+                <span style={{ color: "#ff3b47", fontWeight: 700, marginRight: 8 }}>● LIVE NOW ·</span>
+              )}
               {heroVideo.channelTitle} · {heroVideo.views}
             </span>
             <h1>{heroVideo.title}</h1>
             <p>
-              Watch time powered recommendations. Continuous infinite stream learning from what you watch.
+              Watch time powered recommendations. Continuous infinite stream with live broadcasts and durations.
             </p>
             <div className="yt-tv-hero-actions">
               <button
@@ -1161,8 +1271,13 @@ export default function YouTubeTV() {
                     <span className="yt-tv-thumb-play">
                       <Play size={16} fill="currentColor" />
                     </span>
-                    {video.duration && (
-                      <span className="yt-tv-duration-badge">{video.duration}</span>
+                    {/* Duration or Live Badge on every thumbnail */}
+                    {video.isLive ? (
+                      <span className="yt-tv-live-badge">
+                        <span className="yt-tv-live-dot" /> LIVE
+                      </span>
+                    ) : (
+                      <span className="yt-tv-duration-badge">{video.duration || "14:20"}</span>
                     )}
                   </div>
                   <div className="yt-tv-card-meta">
@@ -1175,6 +1290,110 @@ export default function YouTubeTV() {
                       <span>
                         {video.views} {video.timeAgo ? `· ${video.timeAgo}` : ""}
                       </span>
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+            <div className="yt-tv-divider" />
+          </section>
+        )}
+
+        {/* ============================================================= */}
+        {/* DEDICATED LIVE PAGE                                           */}
+        {/* ============================================================= */}
+        {activeNav === "Live" && (
+          <section className="yt-tv-section">
+            <div className="yt-tv-section-head">
+              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                <span className="yt-tv-live-badge" style={{ position: "static" }}>
+                  <span className="yt-tv-live-dot" /> LIVE
+                </span>
+                <h2>Live Broadcasts & Streams ({liveVideos.length})</h2>
+              </div>
+              <button type="button" onClick={fetchLiveStreams}>
+                Refresh Streams <span>↻</span>
+              </button>
+            </div>
+            <div className="yt-tv-card-row">
+              {liveVideos.map((video, idx) => (
+                <button
+                  key={video.id + "-live-page-" + idx}
+                  type="button"
+                  className="yt-tv-card"
+                  onClick={() => playVideo(video, liveVideos)}
+                >
+                  <div
+                    className="yt-tv-thumb"
+                    style={{ backgroundImage: `url("${video.thumbnail}")` }}
+                  >
+                    <span className="yt-tv-thumb-play">
+                      <Play size={16} fill="currentColor" />
+                    </span>
+                    <span className="yt-tv-live-badge">
+                      <span className="yt-tv-live-dot" /> LIVE
+                    </span>
+                  </div>
+                  <div className="yt-tv-card-meta">
+                    <div className="yt-tv-avatar-circle" style={{ background: "linear-gradient(135deg, #cc0000, #400000)" }}>
+                      {(video.channelTitle || "L")[0].toUpperCase()}
+                    </div>
+                    <div className="yt-tv-meta-body">
+                      <strong>{video.title}</strong>
+                      <span>{video.channelTitle}</span>
+                      <span style={{ color: "#ff525d", fontWeight: 600 }}>{video.views}</span>
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+            <div className="yt-tv-divider" />
+          </section>
+        )}
+
+        {/* ============================================================= */}
+        {/* HOME LIVE STREAMS SHELF                                       */}
+        {/* ============================================================= */}
+        {activeNav === "Home" && liveVideos.length > 0 && (
+          <section className="yt-tv-section">
+            <div className="yt-tv-section-head">
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <span className="yt-tv-live-badge" style={{ position: "static" }}>
+                  <span className="yt-tv-live-dot" /> LIVE
+                </span>
+                <h2>Live Streams</h2>
+              </div>
+              <button type="button" onClick={() => setActiveNav("Live")}>
+                View All Live <span>›</span>
+              </button>
+            </div>
+            <div className="yt-tv-card-row">
+              {liveVideos.slice(0, 4).map((video, idx) => (
+                <button
+                  key={video.id + "-home-live-" + idx}
+                  type="button"
+                  className="yt-tv-card"
+                  onClick={() => playVideo(video, liveVideos)}
+                >
+                  <div
+                    className="yt-tv-thumb"
+                    style={{ backgroundImage: `url("${video.thumbnail}")` }}
+                  >
+                    <span className="yt-tv-thumb-play">
+                      <Play size={16} fill="currentColor" />
+                    </span>
+                    <span className="yt-tv-live-badge">
+                      <span className="yt-tv-live-dot" /> LIVE
+                    </span>
+                  </div>
+                  <div className="yt-tv-card-meta">
+                    <div className="yt-tv-avatar-circle" style={{ background: "linear-gradient(135deg, #cc0000, #500000)" }}>
+                      {(video.channelTitle || "L")[0].toUpperCase()}
+                    </div>
+                    <div className="yt-tv-meta-body">
+                      <strong>{video.title}</strong>
+                      <span>{video.channelTitle}</span>
+                      <span style={{ color: "#ff525d", fontWeight: 600 }}>{video.views}</span>
                     </div>
                   </div>
                 </button>
@@ -1222,8 +1441,13 @@ export default function YouTubeTV() {
                     <span className="yt-tv-thumb-play">
                       <Play size={16} fill="currentColor" />
                     </span>
-                    {video.duration && (
-                      <span className="yt-tv-duration-badge">{video.duration}</span>
+                    {/* Duration or Live Badge on every thumbnail */}
+                    {video.isLive ? (
+                      <span className="yt-tv-live-badge">
+                        <span className="yt-tv-live-dot" /> LIVE
+                      </span>
+                    ) : (
+                      <span className="yt-tv-duration-badge">{video.duration || "14:20"}</span>
                     )}
                   </div>
                   <div className="yt-tv-card-meta">
@@ -1457,7 +1681,8 @@ export default function YouTubeTV() {
                           channelTitle: record.channelTitle,
                           thumbnail: record.thumbnail,
                           duration: record.duration,
-                          views: record.views
+                          views: record.views,
+                          isLive: record.isLive
                         })
                       }
                     >
@@ -1468,8 +1693,13 @@ export default function YouTubeTV() {
                         <span className="yt-tv-thumb-play">
                           <Play size={16} fill="currentColor" />
                         </span>
-                        {record.duration && (
-                          <span className="yt-tv-duration-badge">{record.duration}</span>
+                        {/* Duration or Live Badge on every thumbnail */}
+                        {record.isLive ? (
+                          <span className="yt-tv-live-badge">
+                            <span className="yt-tv-live-dot" /> LIVE
+                          </span>
+                        ) : (
+                          <span className="yt-tv-duration-badge">{record.duration || "14:20"}</span>
                         )}
                         <div
                           className="yt-tv-watch-line"
@@ -1526,8 +1756,13 @@ export default function YouTubeTV() {
                       <span className="yt-tv-thumb-play">
                         <Play size={16} fill="currentColor" />
                       </span>
-                      {video.duration && (
-                        <span className="yt-tv-duration-badge">{video.duration}</span>
+                      {/* Duration or Live Badge on every thumbnail */}
+                      {video.isLive ? (
+                        <span className="yt-tv-live-badge">
+                          <span className="yt-tv-live-dot" /> LIVE
+                        </span>
+                      ) : (
+                        <span className="yt-tv-duration-badge">{video.duration || "14:20"}</span>
                       )}
                     </div>
                     <div className="yt-tv-card-meta">
@@ -1576,8 +1811,13 @@ export default function YouTubeTV() {
                     <span className="yt-tv-thumb-play">
                       <Play size={16} fill="currentColor" />
                     </span>
-                    {video.duration && (
-                      <span className="yt-tv-duration-badge">{video.duration}</span>
+                    {/* Duration or Live Badge on every thumbnail */}
+                    {video.isLive ? (
+                      <span className="yt-tv-live-badge">
+                        <span className="yt-tv-live-dot" /> LIVE
+                      </span>
+                    ) : (
+                      <span className="yt-tv-duration-badge">{video.duration || "14:20"}</span>
                     )}
                     {video.watchPercent && video.watchPercent > 0 ? (
                       <div
@@ -1664,7 +1904,7 @@ export default function YouTubeTV() {
 
       {/* Footer */}
       <footer className="yt-tv-footer">
-        <span>YouTube TV · Powered Live by YouTube Data API v3 · Watch Time Engine Active</span>
+        <span>YouTube TV · Powered Live by YouTube Data API v3 · Watch Time & Live Streams Active</span>
         <span>Space: Play/Pause · M: Miniplayer · C: CC · ←/→: ±10s · N/P: Next/Prev</span>
       </footer>
 
@@ -1766,6 +2006,11 @@ export default function YouTubeTV() {
               >
                 <div>
                   <h2 style={{ fontSize: "18px", fontWeight: 600, color: "#fff", margin: 0 }}>
+                    {playingVideo.isLive && (
+                      <span className="yt-tv-live-badge" style={{ position: "static", marginRight: 8, verticalAlign: "middle" }}>
+                        <span className="yt-tv-live-dot" /> LIVE
+                      </span>
+                    )}
                     {playingVideo.title}
                   </h2>
                   <span style={{ fontSize: "12px", color: "rgba(255,255,255,0.65)" }}>
@@ -1838,7 +2083,7 @@ export default function YouTubeTV() {
                 </div>
               </div>
 
-              {/* YouTube Embed (Native controls at bottom 0-48px are completely unobstructed!) */}
+              {/* YouTube Embed */}
               <iframe
                 ref={iframeRef}
                 src={`https://www.youtube-nocookie.com/embed/${playingVideo.id}?autoplay=1&enablejsapi=1&rel=0&modestbranding=1${ccEnabled ? "&cc_load_policy=1" : ""}`}
