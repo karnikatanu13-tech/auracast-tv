@@ -28,7 +28,7 @@ function App() {
 
   const path = currentPath;
   const isStorage = path === "/storage" || path.endsWith("/storage");
-  const isYouTube = path === "/youtube" || path === "/youtube/" || path === "/yt" || path === "/yt/" || path.startsWith("/youtube") || path.startsWith("/yt");
+  const isYouTube = path === "/youtube" || path === "/youtube/";
   const isTvHome = path === "/next" || path === "/next/" || path === "/tv-signin" || path === "/tv-signin/";
   const isScreensaver = path === "/screensaver" || path === "/screensaver/" || path.startsWith("/screensaver/");
 

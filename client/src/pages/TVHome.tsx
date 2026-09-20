@@ -22,6 +22,49 @@ const platforms = [
   { name: "YouTube", caption: "Creators · Live · Music", className: "platform-youtube" },
 ];
 
+interface YtHistoryRecord {
+  id: string;
+  title: string;
+  channelTitle: string;
+  channelId?: string;
+  channelAvatar?: string;
+  thumbnail: string;
+  watchedSeconds: number;
+  durationSeconds?: number;
+  lastWatchedAt: number;
+  views?: string;
+  duration?: string;
+  timeAgo?: string;
+  isLive?: boolean;
+}
+
+function readContinueWatching(): YtHistoryRecord[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem("aura_yt_watchtime_data") || "[]") as YtHistoryRecord[];
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((r) => {
+      if (!r || !r.id || (r.watchedSeconds || 0) < 2) return false;
+      if (r.isLive) return true; // live has no measurable duration — always continuable
+      const dur = r.durationSeconds || 0;
+      return dur <= 0 || r.watchedSeconds < dur * 0.95;
+    });
+  } catch {
+    return [];
+  }
+}
+
+function formatLeft(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const m = Math.floor(s / 60);
+  if (m >= 60) return `${Math.floor(m / 60)}h ${m % 60}m left`;
+  return `${m}m left`;
+}
+
+function formatClock(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
 const descriptions = [
   "A quiet journey through open water, warm light, and the places that make us feel at home.",
   "When the city slows down, every frame becomes a story worth staying for.",
@@ -99,6 +142,28 @@ export default function TVHome() {
     window.setTimeout(() => setNotice(""), 1800);
   };
 
+  // Real Continue Watching from YouTube watch history (shared localStorage).
+  // Refreshes whenever /next regains focus (e.g. back from /youtube).
+  const [continueWatching, setContinueWatching] = useState<YtHistoryRecord[]>(() => readContinueWatching());
+  useEffect(() => {
+    const refresh = () => setContinueWatching(readContinueWatching());
+    refresh();
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
+
+  // Jump to YouTube and resume exactly where history left off.
+  const resumeOnYouTube = (record: YtHistoryRecord) => {
+    try {
+      localStorage.setItem("aura_yt_resume_request", JSON.stringify({ id: record.id }));
+    } catch {}
+    window.location.assign("/youtube");
+  };
+
   return (
     <main className="tv-home">
       <div className="tv-home-bg tv-home-bg-current" style={{ backgroundImage: `url("${images[heroImageIndex]}")` }} aria-hidden="true" />
@@ -132,7 +197,43 @@ export default function TVHome() {
         <div className="tv-platform-grid">{platforms.map((platform) => <button key={platform.name} type="button" className={`tv-platform-tile ${platform.className}`} onClick={() => { showNotice(`${platform.name} selected`); playCue("menu"); }}><span className={`tv-platform-logo ${platform.className}-logo`} aria-label={`${platform.name} logo`}>{platform.className === "platform-netflix" ? "N" : platform.className === "platform-prime" ? "prime" : platform.className === "platform-hotstar" ? "✦" : platform.className === "platform-sonyliv" ? "S" : "▶"}</span><span className="tv-platform-mark">{platform.name}</span><span className="tv-platform-caption">{platform.caption}</span><span className="tv-platform-arrow">↗</span></button>)}</div>
       </section>
       <section className="tv-rails">
-        {rails.map((rail, railIndex) => <div className="tv-rail" key={rail.title}>
+        {/* Continue Watching — REAL YouTube history, never hardcoded */}
+        <div className="tv-rail" key="continue-watching">
+          <div className="tv-rail-head"><h2>Continue Watching</h2><div><span>Keep watching</span><ChevronRight size={16} /></div></div>
+          {continueWatching.length === 0 ? (
+            <p style={{ color: "rgba(255,255,255,0.55)", padding: "8px 0 20px" }}>
+              Nothing in progress yet. Watch something on YouTube and it resumes here.
+            </p>
+          ) : (
+            <div className="tv-card-row">
+              {continueWatching.slice(0, 12).map((record) => {
+                const dur = record.durationSeconds || 0;
+                const pct = dur > 0 ? Math.min(100, Math.round((record.watchedSeconds / dur) * 100)) : 0;
+                const left = dur > 0 ? Math.max(0, dur - record.watchedSeconds) : 0;
+                return (
+                  <button key={record.id} className="tv-content-card" type="button" onClick={() => resumeOnYouTube(record)}>
+                    <div className="tv-card-image" style={{ backgroundImage: `url("${record.thumbnail}")` }}>
+                      <span className="tv-card-play"><Play size={14} fill="currentColor" /></span>
+                      {record.isLive ? (
+                        <span style={{ position: "absolute", top: 8, left: 8, zIndex: 2, background: "#e62117", color: "#fff", borderRadius: 4, padding: "2px 7px", fontSize: 10, fontWeight: 800, letterSpacing: 1 }}>LIVE</span>
+                      ) : (
+                        <span className="tv-card-progress"><i style={{ width: `${Math.max(4, pct)}%` }} /></span>
+                      )}
+                    </div>
+                    <strong>{record.title}</strong>
+                    <span>
+                      {record.channelTitle}
+                      {record.isLive
+                        ? ` · Live · watched ${formatClock(record.watchedSeconds)}`
+                        : left > 0 ? ` · ${formatLeft(left)}` : ""}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+        {rails.map((rail, railIndex) => railIndex === 0 ? null : <div className="tv-rail" key={rail.title}>
           <div className="tv-rail-head"><h2>{rail.title}</h2><div><span>{railIndex === 0 ? "Keep watching" : "View all"}</span><ChevronRight size={16} /></div></div>
           <div className="tv-card-row">
             {rail.items.map((title, cardIndex) => { const imageIndex = (railIndex * 3 + cardIndex + 1) % images.length; return <button key={title} className={`tv-content-card ${selected === imageIndex ? "is-selected" : ""}`} type="button" onClick={() => selectHero(imageIndex)}><div className="tv-card-image" style={{ backgroundImage: `url("${images[imageIndex]}")` }}><span className="tv-card-play"><Play size={14} fill="currentColor" /></span>{railIndex === 0 && <span className="tv-card-progress"><i style={{ width: `${35 + cardIndex * 9}%` }} /></span>}</div><strong>{title}</strong><span>{railIndex === 0 ? `${42 + cardIndex * 7}m left` : "New · 4K UHD"}</span></button>; })}

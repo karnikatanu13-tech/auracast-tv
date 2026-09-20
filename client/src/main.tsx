@@ -6,7 +6,11 @@ import { createRoot } from "react-dom/client";
 import superjson from "superjson";
 import App from "./App";
 import { startLogin } from "./const";
+import { enforceFullscreen } from "./lib/fullscreen";
 import "./index.css";
+
+// Project rule: every page opens in fullscreen.
+enforceFullscreen();
 
 const queryClient = new QueryClient();
 
