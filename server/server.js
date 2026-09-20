@@ -50,6 +50,9 @@ const MIME_TYPES = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
   '.mp4': 'video/mp4'
 };
 
@@ -88,6 +91,21 @@ const server = http.createServer((req, res) => {
     broadcastToTV({ type: 'pin_update', pin: currentPin });
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ pin: currentPin }));
+    return;
+  }
+
+  if (pathname === '/api/wallpapers') {
+    const wlprDir = path.join(ROOT_DIR, 'downloads', 'wlpr');
+    fs.readdir(wlprDir, (err, files) => {
+      if (err) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ wallpapers: [] }));
+        return;
+      }
+      const valid = files.filter(f => /\.(jpe?g|png|webp)$/i.test(f)).map(f => `/downloads/wlpr/${encodeURIComponent(f)}`);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ wallpapers: valid }));
+    });
     return;
   }
 
