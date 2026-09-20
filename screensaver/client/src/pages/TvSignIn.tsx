@@ -249,7 +249,7 @@ export default function TvSignIn() {
     return () => window.clearInterval(interval);
   }, []);
 
-  // 5. Click anywhere to open home.html with smooth swipe-up exit animation
+  // 5. Click anywhere to continue to /next with smooth swipe-up exit animation
   const handleOpenHome = () => {
     if (isSwipingUpExit) return;
     setIsSwipingUpExit(true);
@@ -263,9 +263,15 @@ export default function TvSignIn() {
 
     // Allow the swipe-up transition to physically glide up before navigating
     setTimeout(() => {
-      window.location.assign("/home.html");
+      window.location.assign("/next");
     }, 650);
   };
+
+  // 5b. Slideshow stage auto-continues to /next after 15s untouched
+  useEffect(() => {
+    const timer = window.setTimeout(() => handleOpenHome(), 15000);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   // Keyboard navigation (Enter / Space / Escape opens Home)
   useEffect(() => {
@@ -381,7 +387,7 @@ export default function TvSignIn() {
             <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
             <polyline points="9 22 9 12 15 12 15 22"/>
           </svg>
-          <span>Click anywhere to open Home · {uniqueSeenCount}/{wallpapers.length} discovered</span>
+          <span>Tap anywhere to continue · {uniqueSeenCount}/{wallpapers.length} discovered</span>
         </div>
       </section>
     </main>

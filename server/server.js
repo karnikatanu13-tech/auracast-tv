@@ -294,8 +294,12 @@ const server = http.createServer(async (req, res) => {
   }
 
   // File resolution
+  // Project flow: splash (/) -> slideshow (/screensaver) -> hub (/next).
+  // Default route is the splash page, NOT the TV home (that's /tv or /home).
   let filePath = '';
-  if (pathname === '/' || pathname === '/tv' || pathname === '/tv/' || pathname === '/home.html' || pathname === '/home') {
+  if (pathname === '/' || pathname === '/splash' || pathname === '/splash/') {
+    filePath = path.join(ROOT_DIR, 'screensaver', 'dist', 'public', 'index.html');
+  } else if (pathname === '/tv' || pathname === '/tv/' || pathname === '/home.html' || pathname === '/home') {
     filePath = path.join(ROOT_DIR, 'apps', 'tv', 'index.html');
   } else if (pathname === '/youtube' || pathname === '/youtube/' || pathname === '/yt' || pathname === '/yt/') {
     filePath = path.join(ROOT_DIR, 'screensaver', 'dist', 'public', 'index.html');
