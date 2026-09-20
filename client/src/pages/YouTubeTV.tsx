@@ -1495,6 +1495,18 @@ export default function YouTubeTV() {
     setShowControls(true);
   };
 
+  // External handoff: open the playing video in the native YouTube app
+  // (Android TV intent first, web fallback if no app handles it).
+  const openInYouTubeApp = (videoId: string) => {
+    if (!videoId) return;
+    const webUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
+    const intentUrl = `intent://www.youtube.com/watch?v=${encodeURIComponent(videoId)}#Intent;scheme=https;package=com.google.android.youtube.tv;end`;
+    window.location.href = intentUrl;
+    window.setTimeout(() => {
+      if (document.visibilityState === "visible") window.location.href = webUrl;
+    }, 900);
+  };
+
   const playNextVideo = () => {
     if (playingVideo && currentSessionWatchSec > 0) {
       syncWatchRecord(playingVideo, currentSessionWatchSec);
@@ -2976,6 +2988,16 @@ export default function YouTubeTV() {
                     title="Miniplayer (M)"
                   >
                     <Minimize2 size={15} /> Miniplayer
+                  </button>
+
+                  {/* External handoff: open the same video in the native YouTube app */}
+                  <button
+                    type="button"
+                    className="yt-tv-ctrl-btn primary"
+                    onClick={() => openInYouTubeApp(playingVideo.id)}
+                    title="Open in the YouTube TV app"
+                  >
+                    <Play size={15} fill="currentColor" /> Open in YouTube
                   </button>
 
                   <button
