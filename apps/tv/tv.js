@@ -291,8 +291,10 @@ class TVApp {
     const overlay = document.getElementById('ambient-overlay');
     const iframe = document.getElementById('ambient-iframe');
     if (overlay && iframe) {
-      iframe.src = '/next';
+      overlay.classList.remove('swipe-up-out');
       overlay.style.display = 'block';
+      overlay.style.transform = 'translate3d(0, 0, 0)';
+      iframe.src = '/next';
     }
     this.showToast('Ambient Screensaver (Rewa Weather & Wallpapers)');
   }
@@ -302,9 +304,17 @@ class TVApp {
     this.screensaverActive = false;
     const overlay = document.getElementById('ambient-overlay');
     const iframe = document.getElementById('ambient-iframe');
-    if (overlay && iframe) {
-      overlay.style.display = 'none';
-      iframe.src = 'about:blank';
+    if (overlay) {
+      overlay.classList.add('swipe-up-out');
+      setTimeout(() => {
+        if (overlay) {
+          overlay.style.display = 'none';
+          overlay.classList.remove('swipe-up-out');
+        }
+        if (iframe) {
+          iframe.src = 'about:blank';
+        }
+      }, 700);
     }
     this.switchCategory('home');
   }
