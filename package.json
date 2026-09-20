@@ -1,0 +1,26 @@
+{
+  "name": "auracast-tv",
+  "version": "1.0.0",
+  "description": "Cross-platform invisible touchscreen trackpad/controller for a TV-side streaming UI",
+  "main": "server/server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server/server.js",
+    "dev": "node server/server.js",
+    "test": "node --test"
+  },
+  "keywords": [
+    "tv",
+    "streaming",
+    "remote-control",
+    "trackpad",
+    "touch-controller",
+    "10-foot-ui",
+    "spatial-navigation"
+  ],
+  "author": "Antigravity",
+  "license": "MIT",
+  "dependencies": {
+    "ws": "^8.21.3"
+  }
+}

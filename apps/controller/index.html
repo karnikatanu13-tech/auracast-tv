@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>AuraCast Controller</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..800;1,9..40,400..700&family=Outfit:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/apps/controller/controller.css">
+  <link rel="manifest" href="/apps/controller/manifest.json">
+</head>
+<body class="controller-body">
+
+  <!-- Main Invisible Touch Trackpad Area -->
+  <main id="trackpad-area" class="trackpad-area" aria-label="Invisible Touch Controller">
+    <!-- Visual Touch Pulse / Ripples -->
+    <div id="touch-ripple-container" class="touch-ripple-container"></div>
+
+    <!-- Subtle Onboarding Watermark Hint -->
+    <div class="trackpad-hint" aria-hidden="true">
+      <span class="hint-pill">Swipe: Move Focus</span>
+      <span class="hint-pill">Tap: Select</span>
+      <span class="hint-pill">2-Finger: Back</span>
+    </div>
+  </main>
+
+  <!-- Screen Dimmer Overlay for Dark Theater Viewing -->
+  <div id="screen-dimmer" class="screen-dimmer" style="opacity: 0;"></div>
+
+  <!-- Minimalist Status Bar -->
+  <header id="controller-header" class="controller-header">
+    <div class="header-left">
+      <span id="conn-indicator" class="conn-dot disconnected"></span>
+      <span id="header-tv-name" class="tv-name">LIVING ROOM TV</span>
+    </div>
+
+    <div class="header-center">
+      <span id="conn-state-label" class="conn-state-label">DISCONNECTED</span>
+    </div>
+
+    <div class="header-right">
+      <span id="ping-badge" class="ping-badge">-- ms</span>
+      <button id="btn-open-settings" class="icon-btn" title="Settings" aria-label="Settings">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Central Visual Feedback HUD -->
+  <div id="event-hud" class="event-hud"></div>
+
+  <!-- Phone Text-Entry Sheet (Activates when TV requests input) -->
+  <div id="text-input-sheet" class="text-input-sheet" aria-label="TV Search Input Sheet">
+    <div class="sheet-header">
+      <span id="text-sheet-prompt">Type on phone for TV...</span>
+      <button id="btn-close-text" class="sheet-close-btn" aria-label="Close Text Input">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="sheet-body">
+      <input type="text" id="phone-input-field" class="phone-input-field" placeholder="Type query..." autocomplete="off" autocorrect="off">
+      <button id="btn-submit-text" class="sheet-submit-btn">Send to TV</button>
+    </div>
+  </div>
+
+  <!-- Pairing Dialog -->
+  <div id="pairing-dialog" class="modal-backdrop" style="display: flex;">
+    <div class="modal-box">
+      <h2 class="modal-title">Connect to TV</h2>
+      <p class="modal-desc">Enter the 4-digit PIN shown on your TV screen.</p>
+      
+      <div class="form-field">
+        <label for="input-pin">TV PIN</label>
+        <input type="number" id="input-pin" class="pin-input" placeholder="4721" maxlength="4">
+      </div>
+
+      <div class="form-field">
+        <label for="input-host">TV Address</label>
+        <input type="text" id="input-host" class="text-input" placeholder="e.g. 192.168.1.5:3000">
+      </div>
+
+      <div id="pairing-error" class="error-msg" style="display: none;"></div>
+
+      <button id="btn-connect-pin" class="btn-primary">Connect</button>
+    </div>
+  </div>
+
+  <!-- Settings Dialog -->
+  <div id="settings-dialog" class="modal-backdrop" style="display: none;">
+    <div class="modal-box">
+      <div class="modal-header-row">
+        <h3>Controller Settings</h3>
+        <button id="btn-close-settings" class="icon-btn" aria-label="Close Settings">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="settings-rows">
+        <div class="setting-row">
+          <label for="slider-swipe-thresh">Swipe Sensitivity</label>
+          <input type="range" id="slider-swipe-thresh" min="20" max="70" value="35">
+        </div>
+        <div class="setting-row">
+          <label for="check-haptic">Haptic Feedback</label>
+          <input type="checkbox" id="check-haptic" checked>
+        </div>
+        <div class="setting-row">
+          <label for="slider-dimmer">Screen Dimmer (Dark Room)</label>
+          <input type="range" id="slider-dimmer" min="0" max="90" value="0">
+        </div>
+      </div>
+
+      <div class="settings-actions">
+        <button id="btn-disconnect" class="btn-danger">Disconnect & Unpair</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/apps/controller/controller.js"></script>
+</body>
+</html>
