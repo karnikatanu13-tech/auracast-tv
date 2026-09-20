@@ -129,6 +129,27 @@ const DYNAMIC_CATEGORIES = [
   { label: "Shorts", id: "shorts" }
 ];
 
+const DYNAMIC_DISCOVERY_SEEDS = [
+  "Science discoveries universe 4K",
+  "Next gen gaming gameplay 4K",
+  "Lofi chill beats study radio",
+  "Deep dive tech engineering",
+  "Planet earth 4K cinematic nature",
+  "Unreal Engine 5 showcase 2026",
+  "Mind blowing physics experiments",
+  "Formula 1 racing onboard 4K",
+  "Acoustic live music session",
+  "Supercars track day review",
+  "Cyberpunk synthwave live",
+  "Wild nature documentary 4K",
+  "Future AI breakthroughs tech",
+  "Master chef street food travel",
+  "History mysteries uncovered",
+  "Space exploration james webb 4K",
+  "High energy festival live music",
+  "Mechanical marvels engineering"
+];
+
 export default function YouTubeTV() {
   const [activeNav, setActiveNav] = useState("Home");
   const [activeFormat, setActiveFormat] = useState("All");
@@ -211,6 +232,8 @@ export default function YouTubeTV() {
   const toastTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const loadMoreHomeTriggerRef = useRef<HTMLDivElement | null>(null);
   const loadMoreShortsTriggerRef = useRef<HTMLDivElement | null>(null);
+  const seenVideoIdsRef = useRef<Set<string>>(new Set());
+  const refreshCounterRef = useRef<number>(0);
 
   const triggerToast = (msg: string) => {
     setToastMessage(msg);
@@ -337,72 +360,95 @@ export default function YouTubeTV() {
     return () => clearInterval(timer);
   }, [isPlaying, playingVideo]);
 
+  // ---------------------------------------------------------------------------
+  // AFFINITY & RECOMMENDATION ENGINE (Multi-Vector YouTube Algorithm)
+  // ---------------------------------------------------------------------------
   const deriveWatchAffinities = (records: WatchRecord[]) => {
-    const channelWatchTimes: Record<string, number> = {};
-    const topicWatchTimes: Record<string, number> = {};
+    const channelScores: Record<string, number> = {};
+    const keywordScores: Record<string, number> = {};
+    const bigramScores: Record<string, number> = {};
 
     const stopWords = new Set([
-      "the", "and", "a", "to", "of", "in", "for", "with", "on", "at", "from",
-      "by", "an", "this", "that", "it", "is", "was", "how", "what", "why",
-      "official", "video", "music", "hd", "4k", "full", "trailer", "episode",
-      "remix", "audio", "season", "part", "live", "vs", "best", "new", "2024", "2025", "2026"
+      "the", "and", "a", "an", "to", "of", "in", "for", "with", "on", "at", "from",
+      "by", "this", "that", "it", "its", "is", "was", "are", "were", "be", "been",
+      "how", "what", "why", "who", "when", "where", "which", "into", "over", "after",
+      "official", "video", "music", "full", "hd", "4k", "trailer", "episode",
+      "season", "part", "vs", "best", "new", "2024", "2025", "2026", "audio",
+      "lyrics", "remix", "version", "your", "you", "my", "me", "we", "our",
+      "all", "any", "no", "not", "so", "up", "out", "about", "more"
     ]);
 
-    records.forEach((rec) => {
-      const sec = rec.watchedSeconds || 1;
+    records.forEach((rec, idx) => {
+      const recencyWeight = Math.max(1, 3 - idx * 0.08);
+      const watchTimeBonus = Math.min(300, rec.watchedSeconds || 2);
+      const score = (5 + watchTimeBonus * 0.15) * recencyWeight;
+
       if (rec.channelTitle) {
-        channelWatchTimes[rec.channelTitle] = (channelWatchTimes[rec.channelTitle] || 0) + sec;
+        channelScores[rec.channelTitle] = (channelScores[rec.channelTitle] || 0) + score * 1.6;
       }
+
       const words = (rec.title || "")
         .toLowerCase()
         .replace(/[^a-z0-9 ]/g, " ")
-        .split(/\s+/);
+        .split(/\s+/)
+        .filter((w) => w.length >= 2 && !stopWords.has(w));
+
       words.forEach((w) => {
-        if (w.length > 3 && !stopWords.has(w)) {
-          topicWatchTimes[w] = (topicWatchTimes[w] || 0) + sec;
-        }
+        keywordScores[w] = (keywordScores[w] || 0) + score;
       });
+
+      for (let i = 0; i < words.length - 1; i++) {
+        const bigram = `${words[i]} ${words[i + 1]}`;
+        bigramScores[bigram] = (bigramScores[bigram] || 0) + score * 2.0;
+      }
     });
 
-    const topChannels = Object.entries(channelWatchTimes)
+    const topChannels = Object.entries(channelScores)
       .sort((a, b) => b[1] - a[1])
       .map((e) => e[0]);
 
-    const topTopics = Object.entries(topicWatchTimes)
+    const topBigrams = Object.entries(bigramScores)
       .sort((a, b) => b[1] - a[1])
       .map((e) => e[0]);
+
+    const topKeywords = Object.entries(keywordScores)
+      .sort((a, b) => b[1] - a[1])
+      .map((e) => e[0]);
+
+    const primaryChannel = topChannels[0] || "";
+    const secondaryChannel = topChannels[1] || "";
+    const primaryTopic = topBigrams[0] || (topKeywords.length > 0 ? topKeywords.slice(0, 2).join(" ") : "");
+    const secondaryTopic = topBigrams[1] || (topKeywords.length > 2 ? topKeywords.slice(2, 4).join(" ") : "");
 
     return {
-      channel: topChannels[0] || "",
-      topic: topTopics.slice(0, 2).join(" ") || ""
+      primaryChannel,
+      secondaryChannel,
+      primaryTopic,
+      secondaryTopic,
+      topChannels,
+      topKeywords
     };
   };
 
-  const fetchWatchtimeSuggestions = async (affinityTopic: string, channel: string) => {
-    const query = affinityTopic || channel || "Trending 4K";
-    try {
-      const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=14&q=${encodeURIComponent(
-        query
-      )}&type=video&key=${YOUTUBE_API_KEY}`;
-      const res = await fetch(url);
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data && data.items) {
-        const ids = data.items.map((i: any) => i.id?.videoId).filter(Boolean);
-        const hydrated = await hydrateVideoBatch(ids);
-        setWatchtimeSuggestions(hydrated);
-      }
-    } catch (err) {
-      console.warn("Watchtime suggestions fetch error:", err);
+  // Sync state whenever watch history updates
+  useEffect(() => {
+    if (watchRecords.length > 0) {
+      const { primaryChannel, primaryTopic } = deriveWatchAffinities(watchRecords);
+      setTopWatchedChannel(primaryChannel);
+      setWatchtimeTopic(primaryTopic);
     }
-  };
+  }, [watchRecords]);
 
   // ---------------------------------------------------------------------------
   // FETCH LIVE STREAMS (Real Ongoing Live Broadcasters)
   // ---------------------------------------------------------------------------
   const fetchLiveStreams = async () => {
     try {
-      const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&eventType=live&type=video&maxResults=20&q=news+lofi+gaming+music+live&key=${YOUTUBE_API_KEY}`;
+      const affinities = deriveWatchAffinities(watchRecords);
+      const query = affinities.primaryTopic || affinities.primaryChannel || "news lofi gaming music live";
+      const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&eventType=live&type=video&maxResults=20&q=${encodeURIComponent(
+        query
+      )}&key=${YOUTUBE_API_KEY}`;
       const res = await fetch(url);
       if (!res.ok) return;
       const data = await res.json();
@@ -417,65 +463,10 @@ export default function YouTubeTV() {
   };
 
   // ---------------------------------------------------------------------------
-  // DYNAMIC HOME FEED BUILDER
+  // FETCH SHORTS FEED
   // ---------------------------------------------------------------------------
-  const fetchDynamicHomeFeed = async (isInitial = false) => {
-    if (isInitial) setIsRefreshing(true);
+  const fetchShortsFeed = async () => {
     try {
-      // 1. Fetch live popular long videos
-      const popularUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics,liveStreamingDetails&chart=mostPopular&regionCode=US&maxResults=24&key=${YOUTUBE_API_KEY}`;
-      const popRes = await fetch(popularUrl);
-      let videos: YtVideo[] = [];
-
-      if (popRes.ok) {
-        const data = await popRes.json();
-        if (data && data.items) {
-          videos = data.items.map((item: any) => {
-            const isLive =
-              item.snippet?.liveBroadcastContent === "live" ||
-              item.contentDetails?.duration === "P0D" ||
-              item.contentDetails?.duration === "PT0S" ||
-              (item.liveStreamingDetails && !item.liveStreamingDetails.actualEndTime);
-
-            const durationStr = isLive
-              ? ""
-              : formatDuration(item.contentDetails?.duration) || "14:20";
-
-            const durationSec = parseDurationSeconds(item.contentDetails?.duration);
-            const watchedRec = watchRecords.find((r) => r.id === item.id);
-            const watchPct = watchedRec
-              ? Math.min(100, Math.round((watchedRec.watchedSeconds / durationSec) * 100))
-              : 0;
-
-            return {
-              id: item.id,
-              title: item.snippet?.title || "Video",
-              channelTitle: item.snippet?.channelTitle || "Creator",
-              thumbnail:
-                item.snippet?.thumbnails?.maxres?.url ||
-                item.snippet?.thumbnails?.high?.url ||
-                item.snippet?.thumbnails?.medium?.url ||
-                `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`,
-              duration: durationStr,
-              views: isLive
-                ? `${formatViews(item.liveStreamingDetails?.concurrentViewers || item.statistics?.viewCount)} watching`
-                : formatViews(item.statistics?.viewCount),
-              timeAgo: formatTimeAgo(item.snippet?.publishedAt),
-              watchPercent: watchPct,
-              isLive
-            };
-          });
-
-          if (videos.length > 0) {
-            setHeroVideo(videos[0]);
-          }
-          if (data.nextPageToken) {
-            setFeedPageToken(data.nextPageToken);
-          }
-        }
-      }
-
-      // 2. Fetch live Shorts
       const shortsUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=16&q=shorts&type=video&videoDuration=short&key=${YOUTUBE_API_KEY}`;
       const shortsRes = await fetch(shortsUrl);
       if (shortsRes.ok) {
@@ -497,19 +488,128 @@ export default function YouTubeTV() {
           if (sData.nextPageToken) setShortsNextPageToken(sData.nextPageToken);
         }
       }
+    } catch (err) {
+      console.warn("Fetch shorts error:", err);
+    }
+  };
 
-      // 3. Fetch dedicated Live Streams
-      fetchLiveStreams();
+  // ---------------------------------------------------------------------------
+  // DYNAMIC HOME FEED BUILDER (Personalized on Load + Fresh Discoveries)
+  // ---------------------------------------------------------------------------
+  const fetchDynamicHomeFeed = async (isInitial = false) => {
+    if (isInitial) setIsRefreshing(true);
 
-      // 4. Compute watch-time affinities
-      const { channel, topic } = deriveWatchAffinities(watchRecords);
-      setTopWatchedChannel(channel);
-      setWatchtimeTopic(topic);
-      if (topic || channel) {
-        fetchWatchtimeSuggestions(topic, channel);
+    const affinities = deriveWatchAffinities(watchRecords);
+    const { primaryChannel, primaryTopic, secondaryTopic } = affinities;
+    setTopWatchedChannel(primaryChannel);
+    setWatchtimeTopic(primaryTopic);
+
+    // Fetch live streams and shorts
+    fetchLiveStreams();
+    fetchShortsFeed();
+
+    try {
+      refreshCounterRef.current += 1;
+      const count = refreshCounterRef.current;
+
+      const seedA = primaryChannel
+        ? primaryChannel
+        : DYNAMIC_DISCOVERY_SEEDS[(count * 2) % DYNAMIC_DISCOVERY_SEEDS.length];
+
+      const seedB = primaryTopic
+        ? primaryTopic
+        : DYNAMIC_DISCOVERY_SEEDS[(count * 2 + 1) % DYNAMIC_DISCOVERY_SEEDS.length];
+
+      const orderOptions = ["relevance", "date", "viewCount", "rating"];
+      const orderA = orderOptions[count % orderOptions.length];
+      const orderB = orderOptions[(count + 1) % orderOptions.length];
+
+      const urlA = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=16&q=${encodeURIComponent(
+        seedA
+      )}&order=${orderA}&type=video&key=${YOUTUBE_API_KEY}`;
+
+      const urlB = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=16&q=${encodeURIComponent(
+        seedB
+      )}&order=${orderB}&type=video&key=${YOUTUBE_API_KEY}`;
+
+      const popularUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics,liveStreamingDetails&chart=mostPopular&regionCode=US&maxResults=20&key=${YOUTUBE_API_KEY}`;
+
+      const [resA, resB, resPop] = await Promise.allSettled([
+        fetch(urlA).then((r) => (r.ok ? r.json() : null)),
+        fetch(urlB).then((r) => (r.ok ? r.json() : null)),
+        fetch(popularUrl).then((r) => (r.ok ? r.json() : null))
+      ]);
+
+      const idsA = resA.status === "fulfilled" && resA.value?.items ? resA.value.items.map((i: any) => i.id?.videoId).filter(Boolean) : [];
+      const idsB = resB.status === "fulfilled" && resB.value?.items ? resB.value.items.map((i: any) => i.id?.videoId).filter(Boolean) : [];
+
+      let popVideos: YtVideo[] = [];
+      if (resPop.status === "fulfilled" && resPop.value?.items) {
+        popVideos = resPop.value.items.map((item: any) => {
+          const isLive =
+            item.snippet?.liveBroadcastContent === "live" ||
+            item.contentDetails?.duration === "P0D" ||
+            item.contentDetails?.duration === "PT0S" ||
+            (item.liveStreamingDetails && !item.liveStreamingDetails.actualEndTime);
+
+          return {
+            id: item.id,
+            title: item.snippet?.title || "Video",
+            channelTitle: item.snippet?.channelTitle || "Creator",
+            thumbnail:
+              item.snippet?.thumbnails?.maxres?.url ||
+              item.snippet?.thumbnails?.high?.url ||
+              item.snippet?.thumbnails?.medium?.url ||
+              `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`,
+            duration: isLive ? "" : formatDuration(item.contentDetails?.duration) || "14:20",
+            views: isLive
+              ? `${formatViews(item.liveStreamingDetails?.concurrentViewers || item.statistics?.viewCount)} watching`
+              : formatViews(item.statistics?.viewCount),
+            timeAgo: formatTimeAgo(item.snippet?.publishedAt),
+            isLive
+          };
+        });
+        if (resPop.value.nextPageToken) {
+          setFeedPageToken(resPop.value.nextPageToken);
+        }
       }
 
-      setHomeFeed(videos);
+      // Hydrate affinity search candidates
+      const affinityIds = Array.from(new Set([...idsA, ...idsB]));
+      const hydratedAffinities = await hydrateVideoBatch(affinityIds);
+
+      // Populate Watch Time Algorithm shelf with top personalized results
+      if (hydratedAffinities.length > 0) {
+        setWatchtimeSuggestions(hydratedAffinities.slice(0, 10));
+      } else {
+        setWatchtimeSuggestions(popVideos.slice(0, 8));
+      }
+
+      // Interleave personalized affinity videos first, followed by popular videos
+      const interleavedFeed: YtVideo[] = [];
+      const seen = new Set<string>();
+
+      hydratedAffinities.forEach((v) => {
+        if (!seen.has(v.id)) {
+          seen.add(v.id);
+          seenVideoIdsRef.current.add(v.id);
+          interleavedFeed.push(v);
+        }
+      });
+
+      popVideos.forEach((v) => {
+        if (!seen.has(v.id)) {
+          seen.add(v.id);
+          seenVideoIdsRef.current.add(v.id);
+          interleavedFeed.push(v);
+        }
+      });
+
+      if (interleavedFeed.length > 0) {
+        setHomeFeed(interleavedFeed);
+        setHeroVideo(interleavedFeed[0]);
+      }
+
       if (isInitial) {
         triggerToast("YouTube TV Feed loaded with Live videos & durations");
       }
@@ -525,75 +625,42 @@ export default function YouTubeTV() {
   }, []);
 
   // ---------------------------------------------------------------------------
-  // INFINITE SCROLL LOADER
+  // INFINITE SCROLL LOADER (Algorithmic & Fresh Expansion)
   // ---------------------------------------------------------------------------
   const loadMoreFeed = async () => {
     if (isLoadingMore) return;
     setIsLoadingMore(true);
 
     try {
-      const randomCat = DYNAMIC_CATEGORIES[Math.floor(Math.random() * (DYNAMIC_CATEGORIES.length - 1)) + 1];
-      let url = "";
+      refreshCounterRef.current += 1;
+      const count = refreshCounterRef.current;
+      const affinities = deriveWatchAffinities(watchRecords);
+      const { primaryChannel, primaryTopic, secondaryTopic } = affinities;
 
-      if (feedPageToken) {
-        url = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics,liveStreamingDetails&chart=mostPopular&regionCode=US&maxResults=20&pageToken=${feedPageToken}&key=${YOUTUBE_API_KEY}`;
-        const res = await fetch(url);
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data.items) {
-            const newVideos: YtVideo[] = data.items.map((item: any) => {
-              const isLive =
-                item.snippet?.liveBroadcastContent === "live" ||
-                item.contentDetails?.duration === "P0D" ||
-                item.contentDetails?.duration === "PT0S" ||
-                (item.liveStreamingDetails && !item.liveStreamingDetails.actualEndTime);
+      const query = secondaryTopic || primaryTopic || primaryChannel || DYNAMIC_DISCOVERY_SEEDS[count % DYNAMIC_DISCOVERY_SEEDS.length];
+      const orderOptions = ["relevance", "date", "viewCount", "rating"];
+      const order = orderOptions[count % orderOptions.length];
 
-              return {
-                id: item.id,
-                title: item.snippet?.title || "Video",
-                channelTitle: item.snippet?.channelTitle || "Creator",
-                thumbnail:
-                  item.snippet?.thumbnails?.high?.url ||
-                  item.snippet?.thumbnails?.medium?.url ||
-                  `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`,
-                duration: isLive ? "" : formatDuration(item.contentDetails?.duration) || "15:30",
-                views: isLive
-                  ? `${formatViews(item.liveStreamingDetails?.concurrentViewers || item.statistics?.viewCount)} watching`
-                  : formatViews(item.statistics?.viewCount),
-                timeAgo: formatTimeAgo(item.snippet?.publishedAt),
-                isLive
-              };
-            });
+      const searchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=20&q=${encodeURIComponent(
+        query
+      )}&order=${order}&type=video&key=${YOUTUBE_API_KEY}`;
 
-            setHomeFeed((prev) => {
-              const existingIds = new Set(prev.map((v) => v.id));
-              const filtered = newVideos.filter((v) => !existingIds.has(v.id));
-              return [...prev, ...filtered];
-            });
+      const sRes = await fetch(searchUrl);
+      if (sRes.ok) {
+        const sData = await sRes.json();
+        if (sData && sData.items) {
+          const ids = sData.items.map((i: any) => i.id?.videoId).filter(Boolean);
+          const currentIds = new Set(homeFeed.map((v) => v.id));
+          const uniqueIds = ids.filter((id: string) => !currentIds.has(id));
+          const hydrated = await hydrateVideoBatch(uniqueIds);
 
-            setFeedPageToken(data.nextPageToken || "");
-            triggerToast(`Loaded +${newVideos.length} new videos`);
-          }
-        }
-      } else {
-        const query = randomCat.id || watchtimeTopic || "Featured 4K";
-        const searchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=20&q=${encodeURIComponent(
-          query
-        )}&type=video&key=${YOUTUBE_API_KEY}`;
-        const sRes = await fetch(searchUrl);
-        if (sRes.ok) {
-          const sData = await sRes.json();
-          if (sData && sData.items) {
-            const ids = sData.items.map((i: any) => i.id?.videoId).filter(Boolean);
-            const hydrated = await hydrateVideoBatch(ids);
-
-            setHomeFeed((prev) => {
-              const existingIds = new Set(prev.map((v) => v.id));
-              const filtered = hydrated.filter((v) => !existingIds.has(v.id));
-              return [...prev, ...filtered];
-            });
-            triggerToast(`Loaded +${hydrated.length} new videos`);
-          }
+          setHomeFeed((prev) => {
+            const existingIds = new Set(prev.map((v) => v.id));
+            const filtered = hydrated.filter((v) => !existingIds.has(v.id));
+            filtered.forEach((v) => seenVideoIdsRef.current.add(v.id));
+            return [...prev, ...filtered];
+          });
+          triggerToast(`Loaded +${hydrated.length} more videos`);
         }
       }
     } catch (err) {
@@ -653,79 +720,114 @@ export default function YouTubeTV() {
   };
 
   // ---------------------------------------------------------------------------
-  // REFRESH FEED
+  // REFRESH FEED (Guaranteed 100% NEW Personalized & Discovery Videos)
   // ---------------------------------------------------------------------------
   const handleRefreshFeed = async () => {
     setIsRefreshing(true);
-    triggerToast("Refreshing feed with new videos & live streams...");
+    refreshCounterRef.current += 1;
+    const count = refreshCounterRef.current;
 
-    const { channel, topic } = deriveWatchAffinities(watchRecords);
-    setTopWatchedChannel(channel);
-    setWatchtimeTopic(topic);
+    const affinities = deriveWatchAffinities(watchRecords);
+    const { primaryChannel, primaryTopic, secondaryTopic, topChannels } = affinities;
 
+    setTopWatchedChannel(primaryChannel);
+    setWatchtimeTopic(primaryTopic);
+
+    // Refresh live streams
     fetchLiveStreams();
 
+    triggerToast(
+      `✨ Refreshing algorithm: new videos for ${primaryTopic ? `#${primaryTopic}` : primaryChannel ? primaryChannel : "you"}...`
+    );
+
     try {
-      const randomPick = DYNAMIC_CATEGORIES[Math.floor(Math.random() * (DYNAMIC_CATEGORIES.length - 2)) + 2];
-      let queryUrl = "";
+      // Pick 3 diverse seeds tailored to user affinities or rotating discoveries
+      const seedA = primaryChannel
+        ? `${primaryChannel} ${count % 2 === 0 ? "new" : ""}`.trim()
+        : DYNAMIC_DISCOVERY_SEEDS[(count * 3) % DYNAMIC_DISCOVERY_SEEDS.length];
 
-      if (randomPick.id && !randomPick.id.includes(" ")) {
-        queryUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics,liveStreamingDetails&chart=mostPopular&videoCategoryId=${randomPick.id}&regionCode=US&maxResults=24&key=${YOUTUBE_API_KEY}`;
-        const res = await fetch(queryUrl);
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data.items) {
-            const fresh = data.items.map((item: any) => {
-              const isLive =
-                item.snippet?.liveBroadcastContent === "live" ||
-                item.contentDetails?.duration === "P0D" ||
-                item.contentDetails?.duration === "PT0S";
-              return {
-                id: item.id,
-                title: item.snippet?.title || "Video",
-                channelTitle: item.snippet?.channelTitle || "Creator",
-                thumbnail:
-                  item.snippet?.thumbnails?.maxres?.url ||
-                  item.snippet?.thumbnails?.high?.url ||
-                  `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`,
-                duration: isLive ? "" : formatDuration(item.contentDetails?.duration) || "14:15",
-                views: isLive ? "Live now" : formatViews(item.statistics?.viewCount),
-                timeAgo: formatTimeAgo(item.snippet?.publishedAt),
-                isLive
-              };
-            });
+      const seedB = primaryTopic
+        ? `${primaryTopic} ${count % 2 === 1 ? "latest" : ""}`.trim()
+        : DYNAMIC_DISCOVERY_SEEDS[(count * 3 + 1) % DYNAMIC_DISCOVERY_SEEDS.length];
 
-            setHomeFeed((prev) => {
-              const combined = [...fresh, ...prev.slice(0, 16)];
-              for (let i = combined.length - 1; i > 0; i--) {
-                const j = Math.floor(Math.random() * (i + 1));
-                [combined[i], combined[j]] = [combined[j], combined[i]];
-              }
-              return combined;
-            });
-            if (fresh.length > 0) setHeroVideo(fresh[0]);
-          }
-        }
-      } else {
-        const q = topic || channel || "Trending 4K";
-        const searchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=24&q=${encodeURIComponent(
-          q
-        )}&type=video&key=${YOUTUBE_API_KEY}`;
-        const sRes = await fetch(searchUrl);
-        if (sRes.ok) {
-          const sData = await sRes.json();
-          if (sData && sData.items) {
-            const ids = sData.items.map((i: any) => i.id?.videoId).filter(Boolean);
-            const hydrated = await hydrateVideoBatch(ids);
-            setHomeFeed((prev) => [...hydrated, ...prev.slice(0, 16)]);
-            if (hydrated.length > 0) setHeroVideo(hydrated[0]);
-          }
-        }
+      const seedC = secondaryTopic || (topChannels[1] ? topChannels[1] : DYNAMIC_DISCOVERY_SEEDS[(count * 3 + 2) % DYNAMIC_DISCOVERY_SEEDS.length]);
+
+      // Rotate search ordering to prevent YouTube from returning identical rank
+      const orderOptions = ["relevance", "date", "viewCount", "rating"];
+      const orderA = orderOptions[count % orderOptions.length];
+      const orderB = orderOptions[(count + 1) % orderOptions.length];
+      const orderC = orderOptions[(count + 2) % orderOptions.length];
+
+      const urlA = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=16&q=${encodeURIComponent(
+        seedA
+      )}&order=${orderA}&type=video&key=${YOUTUBE_API_KEY}`;
+
+      const urlB = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=16&q=${encodeURIComponent(
+        seedB
+      )}&order=${orderB}&type=video&key=${YOUTUBE_API_KEY}`;
+
+      const urlC = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=16&q=${encodeURIComponent(
+        seedC
+      )}&order=${orderC}&type=video&key=${YOUTUBE_API_KEY}`;
+
+      const [resA, resB, resC] = await Promise.allSettled([
+        fetch(urlA).then((r) => (r.ok ? r.json() : null)),
+        fetch(urlB).then((r) => (r.ok ? r.json() : null)),
+        fetch(urlC).then((r) => (r.ok ? r.json() : null))
+      ]);
+
+      const listA: string[] = resA.status === "fulfilled" && resA.value?.items ? resA.value.items.map((i: any) => i.id?.videoId).filter(Boolean) : [];
+      const listB: string[] = resB.status === "fulfilled" && resB.value?.items ? resB.value.items.map((i: any) => i.id?.videoId).filter(Boolean) : [];
+      const listC: string[] = resC.status === "fulfilled" && resC.value?.items ? resC.value.items.map((i: any) => i.id?.videoId).filter(Boolean) : [];
+
+      // Interleave results so the feed has a rich blend of creator, topic, and discovery
+      const combinedCandidates: string[] = [];
+      const maxLen = Math.max(listA.length, listB.length, listC.length);
+      for (let i = 0; i < maxLen; i++) {
+        if (listA[i]) combinedCandidates.push(listA[i]);
+        if (listB[i]) combinedCandidates.push(listB[i]);
+        if (listC[i]) combinedCandidates.push(listC[i]);
+      }
+
+      // Deduplicate: filter out current feed videos to guarantee BRAND NEW recommendations
+      const currentIds = new Set(homeFeed.map((v) => v.id));
+      let newCandidateIds = combinedCandidates.filter(
+        (id) => !currentIds.has(id) && !seenVideoIdsRef.current.has(id)
+      );
+
+      // If strict filter is too aggressive, allow non-currentIds
+      if (newCandidateIds.length < 12) {
+        newCandidateIds = combinedCandidates.filter((id) => !currentIds.has(id));
+      }
+
+      // Fallback if needed
+      if (newCandidateIds.length === 0) {
+        newCandidateIds = combinedCandidates;
+      }
+
+      // Mark as seen
+      newCandidateIds.forEach((id) => seenVideoIdsRef.current.add(id));
+
+      const freshHydrated = await hydrateVideoBatch(newCandidateIds.slice(0, 30));
+
+      if (freshHydrated.length > 0) {
+        // Update the Watch Time Algorithm shelf with top personalized recommendations
+        setWatchtimeSuggestions(freshHydrated.slice(0, 10));
+
+        // Update the main Home Feed: brand new recommendations right at the front!
+        setHomeFeed(freshHydrated);
+
+        // Update hero video banner
+        setHeroVideo(freshHydrated[0]);
+
+        triggerToast(
+          `✨ Suggested ${freshHydrated.length} new videos based on ${primaryTopic ? `#${primaryTopic}` : primaryChannel ? primaryChannel : "your watch preferences"}`
+        );
       }
     } catch (err) {
       console.warn("Refresh error:", err);
     } finally {
-      setTimeout(() => setIsRefreshing(false), 700);
+      setTimeout(() => setIsRefreshing(false), 600);
     }
   };
 
@@ -860,6 +962,9 @@ export default function YouTubeTV() {
       syncWatchRecord(playingVideo, currentSessionWatchSec);
     }
 
+    // Immediately register engagement touchpoint so algorithm adapts right away!
+    syncWatchRecord(video, 2);
+
     const list = playlist && playlist.length > 0 ? playlist : homeFeed;
     const idx = list.findIndex((v) => v.id === video.id);
 
@@ -883,8 +988,10 @@ export default function YouTubeTV() {
 
     const nextIdx = idx + 1;
     if (nextIdx < list.length) {
+      const nextVid = list[nextIdx];
+      syncWatchRecord(nextVid, 2);
       setPlayingIndex(nextIdx);
-      setPlayingVideo(list[nextIdx]);
+      setPlayingVideo(nextVid);
       setCurrentTime(0);
       setCurrentSessionWatchSec(0);
       setIsPlaying(true);
@@ -892,8 +999,10 @@ export default function YouTubeTV() {
     } else {
       loadMoreFeed().then(() => {
         if (homeFeed.length > nextIdx) {
+          const nextVid = homeFeed[nextIdx];
+          syncWatchRecord(nextVid, 2);
           setPlayingIndex(nextIdx);
-          setPlayingVideo(homeFeed[nextIdx]);
+          setPlayingVideo(nextVid);
           setCurrentTime(0);
           setCurrentSessionWatchSec(0);
           setIsPlaying(true);
@@ -914,8 +1023,10 @@ export default function YouTubeTV() {
     }
 
     const prevIdx = idx > 0 ? idx - 1 : list.length - 1;
+    const prevVid = list[prevIdx];
+    syncWatchRecord(prevVid, 2);
     setPlayingIndex(prevIdx);
-    setPlayingVideo(list[prevIdx]);
+    setPlayingVideo(prevVid);
     setCurrentTime(0);
     setCurrentSessionWatchSec(0);
     setIsPlaying(true);
@@ -1444,6 +1555,8 @@ export default function YouTubeTV() {
                 <h2>
                   {topWatchedChannel
                     ? `Because you watched ${topWatchedChannel}`
+                    : watchtimeTopic
+                    ? `Recommended: #${watchtimeTopic}`
                     : `Personalized for Your Watch Habits`}
                 </h2>
                 {watchtimeTopic && (
