@@ -56,6 +56,77 @@ const MIME_TYPES = {
   '.mp4': 'video/mp4'
 };
 
+// Load local .env safely without external dependencies
+function loadEnv() {
+  const envPaths = [path.join(ROOT_DIR, '.env'), path.join(os.homedir(), '.env')];
+  for (const envPath of envPaths) {
+    if (fs.existsSync(envPath)) {
+      try {
+        const content = fs.readFileSync(envPath, 'utf8');
+        for (const line of content.split('\n')) {
+          const trimmed = line.trim();
+          if (!trimmed || trimmed.startsWith('#')) continue;
+          const eqIdx = trimmed.indexOf('=');
+          if (eqIdx !== -1) {
+            const key = trimmed.slice(0, eqIdx).trim();
+            const val = trimmed.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, '');
+            if (!process.env[key]) {
+              process.env[key] = val;
+            }
+          }
+        }
+      } catch (err) {}
+    }
+  }
+}
+loadEnv();
+
+const YT_CONFIG_FILE = path.join(ROOT_DIR, 'server', 'yt-config.json');
+
+function getYtConfig() {
+  try {
+    if (fs.existsSync(YT_CONFIG_FILE)) {
+      const data = JSON.parse(fs.readFileSync(YT_CONFIG_FILE, 'utf8'));
+      return {
+        apiKey: data.apiKey || process.env.YOUTUBE_API_KEY || '',
+        masterPin: data.masterPin || currentPin || '4721'
+      };
+    }
+  } catch (err) {}
+  return {
+    apiKey: process.env.YOUTUBE_API_KEY || '',
+    masterPin: currentPin || '4721'
+  };
+}
+
+function saveYtConfig(config) {
+  try {
+    fs.writeFileSync(YT_CONFIG_FILE, JSON.stringify(config, null, 2), 'utf8');
+    return true;
+  } catch (err) {
+    return false;
+  }
+}
+
+function maskApiKey(key) {
+  if (!key || key.length < 8) return '';
+  return key.slice(0, 6) + '••••••••' + key.slice(-4);
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve) => {
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', () => {
+      try {
+        resolve(JSON.parse(body || '{}'));
+      } catch {
+        resolve({});
+      }
+    });
+  });
+}
+
 // HTTP Static Server
 const server = http.createServer(async (req, res) => {
   let pathname = '/';
@@ -85,20 +156,65 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // --- YouTube Data API v3 Proxy & Quota Cache ---
+  // --- YouTube Data API v3 Proxy & Password-Locked Config ---
   if (pathname.startsWith('/api/yt/')) {
-    const userApiKey = queryParams.get('key') || process.env.YOUTUBE_API_KEY || '';
+    const config = getYtConfig();
 
     if (pathname === '/api/yt/config') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({
+        hasKey: Boolean(config.apiKey),
         hasEnvKey: Boolean(process.env.YOUTUBE_API_KEY),
+        isLocked: true,
         quotaStatus: 'ready'
       }));
       return;
     }
 
-    if (!userApiKey) {
+    if (pathname === '/api/yt/unlock' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const pin = String(body.pin || '').trim();
+      if (pin === config.masterPin || pin === currentPin) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          success: true,
+          hasKey: Boolean(config.apiKey),
+          maskedKey: maskApiKey(config.apiKey)
+        }));
+      } else {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, message: 'Invalid Master PIN' }));
+      }
+      return;
+    }
+
+    if (pathname === '/api/yt/save-key' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const pin = String(body.pin || '').trim();
+      if (pin === config.masterPin || pin === currentPin) {
+        const newKey = String(body.apiKey || '').trim();
+        const newPin = String(body.newPin || '').trim();
+        config.apiKey = newKey;
+        if (newPin) config.masterPin = newPin;
+        saveYtConfig(config);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          success: true,
+          message: 'YouTube API Key securely locked & active!',
+          hasKey: Boolean(newKey),
+          maskedKey: maskApiKey(newKey)
+        }));
+      } else {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, message: 'Invalid Master PIN' }));
+      }
+      return;
+    }
+
+    // Proxy routes automatically use the server's locked key or client override key
+    const activeKey = queryParams.get('key') || config.apiKey || process.env.YOUTUBE_API_KEY || '';
+
+    if (!activeKey) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ items: [], fallback: true, message: 'No API key provided. Using local catalog.' }));
       return;
@@ -110,19 +226,19 @@ const server = http.createServer(async (req, res) => {
         const videoId = queryParams.get('id');
         const maxResults = queryParams.get('maxResults') || '24';
         if (videoId) {
-          targetUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&id=${encodeURIComponent(videoId)}&key=${encodeURIComponent(userApiKey)}`;
+          targetUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&id=${encodeURIComponent(videoId)}&key=${encodeURIComponent(activeKey)}`;
         } else {
-          targetUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&chart=mostPopular&regionCode=US&maxResults=${maxResults}&key=${encodeURIComponent(userApiKey)}`;
+          targetUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&chart=mostPopular&regionCode=US&maxResults=${maxResults}&key=${encodeURIComponent(activeKey)}`;
         }
       } else if (pathname === '/api/yt/search') {
         const q = queryParams.get('q') || '';
-        targetUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=24&q=${encodeURIComponent(q)}&type=video,channel&key=${encodeURIComponent(userApiKey)}`;
+        targetUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=24&q=${encodeURIComponent(q)}&type=video,channel&key=${encodeURIComponent(activeKey)}`;
       } else if (pathname === '/api/yt/comments') {
         const videoId = queryParams.get('videoId') || '';
-        targetUrl = `https://www.googleapis.com/youtube/v3/commentThreads?part=snippet&videoId=${encodeURIComponent(videoId)}&maxResults=20&key=${encodeURIComponent(userApiKey)}`;
+        targetUrl = `https://www.googleapis.com/youtube/v3/commentThreads?part=snippet&videoId=${encodeURIComponent(videoId)}&maxResults=20&key=${encodeURIComponent(activeKey)}`;
       } else if (pathname === '/api/yt/channels') {
         const channelId = queryParams.get('id') || '';
-        targetUrl = `https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&id=${encodeURIComponent(channelId)}&key=${encodeURIComponent(userApiKey)}`;
+        targetUrl = `https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&id=${encodeURIComponent(channelId)}&key=${encodeURIComponent(activeKey)}`;
       }
 
       if (targetUrl) {

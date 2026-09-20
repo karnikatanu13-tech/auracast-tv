@@ -456,29 +456,57 @@
   </div>
 
   <!-- ==========================================================================
-       4. Settings Modal (API Key & TV Hardware Preferences)
+       4. Password-Locked Settings Modal (API Key & Hardware Configuration)
        ========================================================================== -->
   <div class="yt-modal-overlay" id="modal-settings">
     <div class="yt-dialog-box">
-      <div class="dialog-header">
-        <h2>YouTube TV Configuration</h2>
-        <p>Manage YouTube Data API v3 key and personal playback options.</p>
+      <!-- Step 1: Password / PIN Lock Gate -->
+      <div id="settings-locked-step">
+        <div class="dialog-header">
+          <h2>🔒 Password-Protected Settings</h2>
+          <p>Enter TV Master PIN (Default: <strong>4721</strong>) to unlock YouTube Data API v3 configuration.</p>
+        </div>
+        <div class="input-row" style="margin-top: 20px;">
+          <label class="input-label" for="input-lock-pin">Security PIN / Password</label>
+          <input type="password" class="dialog-text-input focusable" data-focusable="true" id="input-lock-pin" placeholder="Enter PIN (e.g. 4721)">
+        </div>
+        <div class="dialog-actions" style="margin-top: 24px;">
+          <button class="btn-tv secondary focusable" data-focusable="true" id="btn-cancel-settings">Cancel</button>
+          <button class="btn-tv primary focusable" data-focusable="true" id="btn-unlock-settings">Unlock Settings</button>
+        </div>
       </div>
-      <div class="input-row">
-        <label class="input-label" for="input-api-key">YouTube Data API v3 Key (Google Cloud Console)</label>
-        <input type="password" class="dialog-text-input focusable" data-focusable="true" id="input-api-key" placeholder="AIzaSy... (leave empty for curated high-speed offline cache)">
-      </div>
-      <div class="input-row">
-        <span class="input-label">Data Mode</span>
-        <p style="font-size: 13px; color: var(--text-muted); line-height: 1.5;">
-          • If an API key is provided, searches and feeds fetch directly via YouTube Data API v3.<br>
-          • If no key is entered or if your quota is exhausted, the app seamlessly serves the curated 4K offline dataset.
-        </p>
-      </div>
-      <div class="dialog-actions">
-        <button class="btn-tv secondary focusable" data-focusable="true" id="btn-cancel-settings">Cancel</button>
-        <button class="btn-tv danger focusable" data-focusable="true" id="btn-clear-settings">Reset Key</button>
-        <button class="btn-tv primary focusable" data-focusable="true" id="btn-save-settings">Save Key</button>
+
+      <!-- Step 2: Unlocked API Key & Settings Configuration -->
+      <div id="settings-unlocked-step" style="display: none; flex-direction: column; gap: 20px;">
+        <div class="dialog-header">
+          <h2>🔓 YouTube TV Configuration</h2>
+          <p>Configure your personal YouTube Data API v3 key and lock settings.</p>
+        </div>
+        <div class="input-row">
+          <label class="input-label">Current Active Key</label>
+          <div style="font-family: var(--font-mono); font-size: 14px; padding: 12px 16px; border-radius: 10px; background: rgba(0,0,0,0.4); border: 1px solid var(--border-subtle); color: var(--accent-cyan);" id="settings-current-key-display">
+            Checking status...
+          </div>
+        </div>
+        <div class="input-row">
+          <label class="input-label" for="input-api-key">YouTube Data API v3 Key (from Google Cloud)</label>
+          <input type="password" class="dialog-text-input focusable" data-focusable="true" id="input-api-key" placeholder="AIzaSy... (paste or type your key)">
+        </div>
+        <div class="input-row">
+          <label class="input-label" for="input-new-pin">Change Master PIN (optional)</label>
+          <input type="password" class="dialog-text-input focusable" data-focusable="true" id="input-new-pin" placeholder="New PIN (leave blank to keep current)">
+        </div>
+        <div class="input-row">
+          <p style="font-size: 13px; color: var(--text-muted); line-height: 1.5;">
+            • When active, all searches and channels query Google's YouTube Data API v3 directly.<br>
+            • Leave empty to use the curated Ultra HD 4K offline catalog with zero quota consumption.
+          </p>
+        </div>
+        <div class="dialog-actions">
+          <button class="btn-tv secondary focusable" data-focusable="true" id="btn-lock-settings">Lock & Close</button>
+          <button class="btn-tv danger focusable" data-focusable="true" id="btn-clear-settings">Reset to Offline</button>
+          <button class="btn-tv primary focusable" data-focusable="true" id="btn-save-settings">Save & Lock Key</button>
+        </div>
       </div>
     </div>
   </div>

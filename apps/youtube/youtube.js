@@ -286,26 +286,104 @@ class YouTubeTVApp {
       }
     });
 
-    // Settings Modal Handlers
-    document.getElementById('btn-save-settings')?.addEventListener('click', () => {
-      const input = document.getElementById('input-api-key');
-      if (input) {
-        this.yt.setApiKey(input.value);
-        this.updateApiStatusBadge();
-        this.showToast(input.value.trim() ? 'YouTube Data API v3 Key Saved!' : 'Reverted to Curated Offline Mode');
-        document.getElementById('modal-settings')?.classList.remove('active');
-        this.loadHomeData();
+    // Password-Protected Settings Modal Handlers
+    document.getElementById('btn-unlock-settings')?.addEventListener('click', async () => {
+      const pinInput = document.getElementById('input-lock-pin');
+      const pin = (pinInput?.value || '').trim();
+      if (!pin) {
+        this.showToast('Please enter your TV Master PIN');
+        return;
+      }
+
+      try {
+        const res = await fetch('/api/yt/unlock', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          document.getElementById('settings-locked-step').style.display = 'none';
+          const unlockedStep = document.getElementById('settings-unlocked-step');
+          unlockedStep.style.display = 'flex';
+
+          const currentKeyEl = document.getElementById('settings-current-key-display');
+          if (currentKeyEl) {
+            currentKeyEl.textContent = data.hasKey
+              ? `🔒 Active: ${data.maskedKey}`
+              : '⚡ No Key Set (Serving Curated 4K Offline Cache)';
+          }
+
+          const apiKeyInput = document.getElementById('input-api-key');
+          if (apiKeyInput) {
+            apiKeyInput.value = '';
+            setTimeout(() => this.spatialNav.focus(apiKeyInput), 150);
+          }
+          this.showToast('Settings Unlocked');
+        } else {
+          this.showToast(data.message || 'Invalid Master PIN (Default: 4721)');
+        }
+      } catch (err) {
+        this.showToast('Failed to verify PIN with server');
       }
     });
 
-    document.getElementById('btn-clear-settings')?.addEventListener('click', () => {
-      this.yt.setApiKey('');
-      const input = document.getElementById('input-api-key');
-      if (input) input.value = '';
-      this.updateApiStatusBadge();
-      this.showToast('Reset to High-Speed Offline Mode');
+    document.getElementById('btn-save-settings')?.addEventListener('click', async () => {
+      const pinInput = document.getElementById('input-lock-pin');
+      const apiKeyInput = document.getElementById('input-api-key');
+      const newPinInput = document.getElementById('input-new-pin');
+
+      const pin = (pinInput?.value || '').trim();
+      const apiKey = (apiKeyInput?.value || '').trim();
+      const newPin = (newPinInput?.value || '').trim();
+
+      try {
+        const res = await fetch('/api/yt/save-key', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin, apiKey, newPin })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          if (apiKey) {
+            this.yt.setApiKey(apiKey);
+          } else {
+            this.yt.setApiKey('');
+          }
+          this.updateApiStatusBadge();
+          this.showToast('API Key Securely Saved & Locked!');
+          document.getElementById('modal-settings')?.classList.remove('active');
+          this.loadHomeData();
+        } else {
+          this.showToast(data.message || 'Failed to save configuration');
+        }
+      } catch (err) {
+        this.showToast('Network error saving key');
+      }
+    });
+
+    document.getElementById('btn-clear-settings')?.addEventListener('click', async () => {
+      const pinInput = document.getElementById('input-lock-pin');
+      const pin = (pinInput?.value || '').trim();
+      try {
+        const res = await fetch('/api/yt/save-key', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin, apiKey: '' })
+        });
+        this.yt.setApiKey('');
+        this.updateApiStatusBadge();
+        this.showToast('Reset to Curated 4K Offline Cache');
+        document.getElementById('modal-settings')?.classList.remove('active');
+        this.loadHomeData();
+      } catch (err) {
+        this.showToast('Reset failed');
+      }
+    });
+
+    document.getElementById('btn-lock-settings')?.addEventListener('click', () => {
       document.getElementById('modal-settings')?.classList.remove('active');
-      this.loadHomeData();
+      this.showToast('Settings Locked');
     });
 
     document.getElementById('btn-cancel-settings')?.addEventListener('click', () => {
@@ -964,23 +1042,37 @@ class YouTubeTVApp {
 
   openSettings() {
     const modal = document.getElementById('modal-settings');
-    const input = document.getElementById('input-api-key');
-    if (input) input.value = this.yt.getApiKey();
+    const lockedStep = document.getElementById('settings-locked-step');
+    const unlockedStep = document.getElementById('settings-unlocked-step');
+    const pinInput = document.getElementById('input-lock-pin');
+
+    if (lockedStep) lockedStep.style.display = 'block';
+    if (unlockedStep) unlockedStep.style.display = 'none';
+    if (pinInput) pinInput.value = '';
+
     modal?.classList.add('active');
 
     setTimeout(() => {
-      const firstFocus = modal?.querySelector('.focusable');
-      if (firstFocus) this.spatialNav.focus(firstFocus);
+      if (pinInput) this.spatialNav.focus(pinInput);
     }, 150);
   }
 
-  updateApiStatusBadge() {
+  async updateApiStatusBadge() {
     const dot = document.getElementById('api-dot-indicator');
     const label = document.getElementById('api-status-label');
-    const hasKey = Boolean(this.yt.getApiKey());
 
-    if (dot) dot.classList.toggle('connected', hasKey);
-    if (label) label.textContent = hasKey ? 'YT DATA v3 LIVE' : 'CURATED CACHE';
+    try {
+      const res = await fetch('/api/yt/config');
+      const data = await res.json();
+      const hasLiveKey = data.hasKey || Boolean(this.yt.getApiKey());
+
+      if (dot) dot.classList.toggle('connected', hasLiveKey);
+      if (label) label.textContent = hasLiveKey ? 'YT DATA v3 LIVE' : 'CURATED 4K CACHE';
+    } catch {
+      const hasKey = Boolean(this.yt.getApiKey());
+      if (dot) dot.classList.toggle('connected', hasKey);
+      if (label) label.textContent = hasKey ? 'YT DATA v3 LIVE' : 'CURATED 4K CACHE';
+    }
   }
 
   showToast(message) {

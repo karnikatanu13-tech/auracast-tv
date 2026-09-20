@@ -2,3 +2,6 @@ node_modules/
 .DS_Store
 *.log
 *.mp4
+.env
+.env.*
+server/yt-config.json
