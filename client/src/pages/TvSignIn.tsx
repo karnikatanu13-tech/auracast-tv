@@ -34,6 +34,15 @@ const localWallpapers = [
   "/downloads/wlpr/wolfgang-hasselmann-KhsmX_xEhss-unsplash.jpg"
 ];
 
+function shuffleArray<T>(array: T[]): T[] {
+  const arr = [...array];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
 const weatherDescriptions: Record<number, string> = {
   0: "Clear sky", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast", 45: "Misty", 48: "Misty",
   51: "Light drizzle", 53: "Drizzle", 55: "Heavy drizzle", 61: "Light rain", 63: "Rain", 65: "Heavy rain",
@@ -48,28 +57,39 @@ function formatDate(date: Date) {
   return new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long" }).format(date);
 }
 
+type LayerClass = "layer-active" | "layer-inactive" | "layer-swiping-up-in" | "layer-swiping-up-out";
+
 export default function TvSignIn() {
   const [wallpapers, setWallpapers] = useState<string[]>(localWallpapers);
-  const [currentIndex, setCurrentIndex] = useState(() => Math.floor(Math.random() * localWallpapers.length));
 
-  // Dual-buffer persistent layers: eliminate DOM re-mounting and background-image handover glitch
-  const [layerA, setLayerA] = useState(localWallpapers[currentIndex]);
-  const [layerB, setLayerB] = useState(localWallpapers[(currentIndex + 1) % localWallpapers.length]);
-  const [activeLayer, setActiveLayer] = useState<"A" | "B">("A");
+  // Randomized non-repeating loop sequence: guarantees no duplicate photo in the whole cycle
+  const [playlist, setPlaylist] = useState<string[]>(() => shuffleArray(localWallpapers));
+  const [playlistIndex, setPlaylistIndex] = useState<number>(0);
 
-  const [clock, setClock] = useState(() => new Date());
-  const [weather, setWeather] = useState<{ temperature: number; code: number } | null>(null);
+  const playlistRef = useRef<string[]>(playlist);
+  playlistRef.current = playlist;
 
-  const activeLayerRef = useRef(activeLayer);
-  activeLayerRef.current = activeLayer;
-
-  const currentIndexRef = useRef(currentIndex);
-  currentIndexRef.current = currentIndex;
+  const playlistIndexRef = useRef<number>(playlistIndex);
+  playlistIndexRef.current = playlistIndex;
 
   const wallpapersRef = useRef(wallpapers);
   wallpapersRef.current = wallpapers;
 
+  // Dual-buffer persistent layers with vertical swipe-up animation states
+  const [layerA, setLayerA] = useState(playlist[0] || localWallpapers[0]);
+  const [layerB, setLayerB] = useState(playlist[1 % playlist.length] || localWallpapers[1]);
+  const [layerAClass, setLayerAClass] = useState<LayerClass>("layer-active");
+  const [layerBClass, setLayerBClass] = useState<LayerClass>("layer-inactive");
+  const [activeBuffer, setActiveBuffer] = useState<"A" | "B">("A");
+
+  const activeBufferRef = useRef(activeBuffer);
+  activeBufferRef.current = activeBuffer;
+
   const isTransitioningRef = useRef(false);
+  const timerRef = useRef<number | null>(null);
+
+  const [clock, setClock] = useState(() => new Date());
+  const [weather, setWeather] = useState<{ temperature: number; code: number } | null>(null);
 
   // 1. Fetch dynamic wallpapers list if running alongside server
   useEffect(() => {
@@ -78,12 +98,17 @@ export default function TvSignIn() {
       .then((data) => {
         if (data && Array.isArray(data.wallpapers) && data.wallpapers.length > 0) {
           setWallpapers(data.wallpapers);
+          const shuffled = shuffleArray(data.wallpapers);
+          setPlaylist(shuffled);
+          setPlaylistIndex(0);
+          setLayerA(shuffled[0]);
+          setLayerB(shuffled[1 % shuffled.length]);
         }
       })
       .catch(() => {});
   }, []);
 
-  // 2. Preload images
+  // 2. Preload images in background
   useEffect(() => {
     wallpapers.forEach((src) => {
       const img = new Image();
@@ -91,74 +116,149 @@ export default function TvSignIn() {
     });
   }, [wallpapers]);
 
-  // 3. Glitch-Free Dual-Buffer Slideshow Engine
-  useEffect(() => {
-    const transitionToNext = async () => {
-      if (isTransitioningRef.current) return;
-      isTransitioningRef.current = true;
+  // 3. Selection function: strictly non-repeating across the entire loop sequence
+  const getNextWallpaper = (): string => {
+    const queue = playlistRef.current;
+    if (!queue || queue.length === 0) return "";
+    if (queue.length === 1) return queue[0];
 
-      const list = wallpapersRef.current;
-      if (list.length === 0) {
-        isTransitioningRef.current = false;
-        return;
+    let nextIdx = playlistIndexRef.current + 1;
+    if (nextIdx >= queue.length) {
+      // Whole sequence completed without repeating any photo!
+      // Generate new randomized loop sequence
+      const lastPhoto = queue[queue.length - 1];
+      const newQueue = shuffleArray(wallpapersRef.current);
+      // Ensure the first photo of the new cycle is not the same as the last photo of the previous cycle
+      if (newQueue[0] === lastPhoto && newQueue.length > 1) {
+        [newQueue[0], newQueue[1]] = [newQueue[1], newQueue[0]];
       }
+      setPlaylist(newQueue);
+      playlistRef.current = newQueue;
+      nextIdx = 0;
+    }
 
-      let next = Math.floor(Math.random() * list.length);
-      if (list.length > 1 && next === currentIndexRef.current) {
-        next = (currentIndexRef.current + 1) % list.length;
-      }
-      const nextSrc = list[next];
+    setPlaylistIndex(nextIdx);
+    playlistIndexRef.current = nextIdx;
+    return playlistRef.current[nextIdx];
+  };
 
-      // Preload & decode in memory BEFORE changing visible layer
-      const preloadImg = new Image();
-      preloadImg.src = nextSrc;
-      try {
-        if (preloadImg.decode) {
-          await preloadImg.decode();
-        } else {
-          await new Promise((resolve) => {
-            preloadImg.onload = resolve;
-            preloadImg.onerror = resolve;
-          });
-        }
-      } catch {
-        // Fallback continues gracefully
-      }
+  // 4. Glitch-free vertical swipe-up transition engine
+  const transitionToNext = async () => {
+    if (isTransitioningRef.current) return;
+    isTransitioningRef.current = true;
 
-      // Update hidden layer while opacity is 0, then smoothly flip activeLayer
-      const currentLayer = activeLayerRef.current;
-      if (currentLayer === "A") {
-        setLayerB(nextSrc);
-        requestAnimationFrame(() => {
-          setActiveLayer("B");
-          setCurrentIndex(next);
-          setTimeout(() => {
-            isTransitioningRef.current = false;
-          }, 1800);
-        });
+    const nextSrc = getNextWallpaper();
+    if (!nextSrc) {
+      isTransitioningRef.current = false;
+      return;
+    }
+
+    // Preload and decode in memory before animating
+    const preloadImg = new Image();
+    preloadImg.src = nextSrc;
+    try {
+      if (preloadImg.decode) {
+        await preloadImg.decode();
       } else {
-        setLayerA(nextSrc);
-        requestAnimationFrame(() => {
-          setActiveLayer("A");
-          setCurrentIndex(next);
-          setTimeout(() => {
-            isTransitioningRef.current = false;
-          }, 1800);
+        await new Promise((resolve) => {
+          preloadImg.onload = resolve;
+          preloadImg.onerror = resolve;
         });
       }
-    };
+    } catch {
+      // Graceful fallback
+    }
 
-    const interval = window.setInterval(transitionToNext, 6000);
-    return () => window.clearInterval(interval);
+    const currentActive = activeBufferRef.current;
+    if (currentActive === "A") {
+      // Prepare Buffer B offscreen below
+      setLayerB(nextSrc);
+      setLayerBClass("layer-inactive");
+
+      requestAnimationFrame(() => {
+        setLayerAClass("layer-swiping-up-out");
+        setLayerBClass("layer-swiping-up-in");
+        activeBufferRef.current = "B";
+        setActiveBuffer("B");
+
+        setTimeout(() => {
+          setLayerBClass("layer-active");
+          setLayerAClass("layer-inactive");
+          isTransitioningRef.current = false;
+        }, 1150);
+      });
+    } else {
+      // Prepare Buffer A offscreen below
+      setLayerA(nextSrc);
+      setLayerAClass("layer-inactive");
+
+      requestAnimationFrame(() => {
+        setLayerBClass("layer-swiping-up-out");
+        setLayerAClass("layer-swiping-up-in");
+        activeBufferRef.current = "A";
+        setActiveBuffer("A");
+
+        setTimeout(() => {
+          setLayerAClass("layer-active");
+          setLayerBClass("layer-inactive");
+          isTransitioningRef.current = false;
+        }, 1150);
+      });
+    }
+  };
+
+  const resetTimer = () => {
+    if (timerRef.current) window.clearInterval(timerRef.current);
+    timerRef.current = window.setInterval(transitionToNext, 6000);
+  };
+
+  // User manual trigger (click anywhere, swipe up, or press key)
+  const handleUserTrigger = () => {
+    transitionToNext();
+    resetTimer();
+  };
+
+  // Auto-advance loop timer
+  useEffect(() => {
+    resetTimer();
+    return () => {
+      if (timerRef.current) window.clearInterval(timerRef.current);
+    };
   }, []);
 
-  // 4. Live Clock (Rewa IST)
+  // Keyboard navigation
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (["Space", "Enter", "ArrowUp", "ArrowDown", "ArrowRight"].includes(e.code)) {
+        e.preventDefault();
+        handleUserTrigger();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
+  // Touch swipe-up detection
+  const touchStartYRef = useRef<number | null>(null);
+  const handleTouchStart = (e: React.TouchEvent) => {
+    touchStartYRef.current = e.touches[0].clientY;
+  };
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (touchStartYRef.current === null) return;
+    const deltaY = touchStartYRef.current - e.changedTouches[0].clientY;
+    if (deltaY > 30) {
+      handleUserTrigger();
+    }
+    touchStartYRef.current = null;
+  };
+
+  // 5. Live Clock (Rewa IST)
   useEffect(() => {
     const interval = window.setInterval(() => setClock(new Date()), 1000);
     return () => window.clearInterval(interval);
   }, []);
 
-  // 5. Rewa Weather from Open-Meteo
+  // 6. Rewa Weather from Open-Meteo
   useEffect(() => {
     let cancelled = false;
     const loadWeather = async () => {
@@ -189,15 +289,21 @@ export default function TvSignIn() {
   }, []);
 
   return (
-    <main className="tv-page ambient-page">
-      {/* Permanent Dual-Buffer Wallpaper Layers - 0ms glitch / 0 unmounts */}
+    <main
+      className="tv-page ambient-page"
+      onClick={handleUserTrigger}
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+      style={{ cursor: "pointer" }}
+    >
+      {/* Permanent Dual-Buffer Wallpaper Layers with Swipe-Up Transition */}
       <div
-        className={`tv-wallpaper ${activeLayer === "A" ? "is-active" : "is-inactive"}`}
+        className={`tv-wallpaper ${layerAClass}`}
         style={{ backgroundImage: `url("${layerA}")` }}
         aria-hidden="true"
       />
       <div
-        className={`tv-wallpaper ${activeLayer === "B" ? "is-active" : "is-inactive"}`}
+        className={`tv-wallpaper ${layerBClass}`}
         style={{ backgroundImage: `url("${layerB}")` }}
         aria-hidden="true"
       />
@@ -231,12 +337,21 @@ export default function TvSignIn() {
         <div className="ambient-place">Rewa, Madhya Pradesh</div>
         <div className="ambient-time">{formatTime(clock)}</div>
         <div className="ambient-date">{formatDate(clock)}</div>
-        <div className="ambient-progress">
+        <div
+          className="ambient-progress"
+          title={`Photo ${playlistIndex + 1} of ${playlist.length} in non-repeating cycle`}
+        >
           <span
             style={{
-              width: `${((currentIndex + 1) / wallpapers.length) * 100}%`,
+              width: `${((playlistIndex + 1) / (playlist.length || 1)) * 100}%`,
             }}
           />
+        </div>
+        <div className="ambient-tap-hint">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <polyline points="18 15 12 9 6 15" />
+          </svg>
+          <span>Click anywhere to advance · {playlistIndex + 1}/{playlist.length}</span>
         </div>
       </section>
     </main>

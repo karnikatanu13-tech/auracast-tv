@@ -1,10 +1,30 @@
+import { useEffect, useState } from "react";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import Home from "./pages/Home";
 import Next from "./pages/Next";
 import TvSignIn from "./pages/TvSignIn";
 
 function App() {
-  const path = window.location.pathname;
+  const [currentPath, setCurrentPath] = useState(() => window.location.pathname);
+  const [isSwipingToNext, setIsSwipingToNext] = useState(false);
+
+  useEffect(() => {
+    const onPopState = () => setCurrentPath(window.location.pathname);
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  const goToNextPage = () => {
+    if (isSwipingToNext) return;
+    setIsSwipingToNext(true);
+    setTimeout(() => {
+      window.history.pushState(null, "", "/next");
+      setCurrentPath("/next");
+      setIsSwipingToNext(false);
+    }, 750);
+  };
+
+  const path = currentPath;
   const isStorage = path === "/storage" || path.endsWith("/storage");
   const isTvSignIn =
     path === "/next" ||
@@ -17,9 +37,41 @@ function App() {
     path === "/screensaver/" ||
     path.startsWith("/screensaver");
 
+  if (isStorage) {
+    return (
+      <ThemeProvider defaultTheme="dark">
+        <Next />
+      </ThemeProvider>
+    );
+  }
+
+  if (isTvSignIn) {
+    return (
+      <ThemeProvider defaultTheme="dark">
+        <TvSignIn />
+      </ThemeProvider>
+    );
+  }
+
+  // Root splash view with swipe-up curtain transition into /next
   return (
     <ThemeProvider defaultTheme="dark">
-      {isStorage ? <Next /> : isTvSignIn ? <TvSignIn /> : <Home />}
+      <div style={{ position: "relative", width: "100vw", height: "100vh", overflow: "hidden" }}>
+        <TvSignIn />
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            zIndex: 50,
+            transition: "transform 750ms cubic-bezier(0.16, 1, 0.3, 1), opacity 750ms cubic-bezier(0.16, 1, 0.3, 1)",
+            transform: isSwipingToNext ? "translate3d(0, -100%, 0)" : "translate3d(0, 0, 0)",
+            opacity: isSwipingToNext ? 0.95 : 1,
+            pointerEvents: isSwipingToNext ? "none" : "auto",
+          }}
+        >
+          <Home onGoNext={goToNextPage} />
+        </div>
+      </div>
     </ThemeProvider>
   );
 }
