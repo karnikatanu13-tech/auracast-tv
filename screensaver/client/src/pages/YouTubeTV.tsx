@@ -40,8 +40,21 @@ import {
   X
 } from "lucide-react";
 
-// YouTube Data API v3 Key
-const YOUTUBE_API_KEY = "AIzaSyAzYaKi9EuCEilolzQfWwr9hu5JRfAcJfQ";
+// Dynamic YouTube Data API v3 Key Loader
+const DEFAULT_API_KEY = "AIzaSyAzYaKi9EuCEilolzQfWwr9hu5JRfAcJfQ";
+
+export function getActiveApiKey(): string {
+  try {
+    return (
+      (import.meta as any).env?.VITE_YOUTUBE_API_KEY ||
+      localStorage.getItem("aura_yt_api_key") ||
+      DEFAULT_API_KEY
+    );
+  } catch {
+    return DEFAULT_API_KEY;
+  }
+}
+const YOUTUBE_API_KEY = getActiveApiKey();
 
 export interface YtVideo {
   id: string;
@@ -162,49 +175,36 @@ function chunkArray<T>(arr: T[], size: number): T[][] {
 }
 
 // ---------------------------------------------------------------------------
-// STRICT LANGUAGE FILTER: Only Hindi & English, Hindi > English priority
+// DYNAMIC CATEGORY AND REGION SPECIFICATION (ZERO HARDCODED BIAS)
 // ---------------------------------------------------------------------------
-const FOREIGN_SCRIPT_REGEX = /[\u0400-\u04FF\u0600-\u06FF\u4E00-\u9FFF\u3040-\u309F\u30A0-\u30FF\uAC00-\uD7AF\u0E00-\u0E7F\u0C00-\u0C7F\u0B80-\u0BFF\u0C80-\u0CFF\u0D00-\u0D7F\u0980-\u09FF\u0A80-\u0AFF\u0A00-\u0A7F]/;
-const DEVANAGARI_REGEX = /[\u0900-\u097F]/;
-const HINDI_KEYWORDS = [
-  "aaj tak", "abp news", "zeenews", "zee news", "ndtv", "india tv", "samachar", "khabar",
-  "bharat", "desh", "modi", "bjp", "rahul", "dostcast", "raj shamani", "ranveer", "allahbadia",
-  "lallantop", "crazy xyz", "mr indian hacker", "desi", "hindi", "song", "gaana", "kavita",
-  "geet", "namaste", "charcha", "duniya", "vlog", "dhamaka", "bhojpuri", "hindustani", "tupka"
-];
-
-function filterAndRankByLanguage(videos: YtVideo[]): YtVideo[] {
-  return videos
-    .filter((v) => {
-      const text = `${v.title || ""} ${v.channelTitle || ""} ${v.description || ""}`;
-      // Reject any non-Hindi / non-English scripts
-      if (FOREIGN_SCRIPT_REGEX.test(text)) return false;
-      return true;
-    })
-    .map((v) => {
-      const text = `${v.title || ""} ${v.channelTitle || ""}`.toLowerCase();
-      let score = 4; // English priority
-      if (DEVANAGARI_REGEX.test(text)) {
-        score = 10; // Hindi Devanagari = highest priority
-      } else if (HINDI_KEYWORDS.some((kw) => text.includes(kw))) {
-        score = 8; // Hindi Romanized = high priority
-      }
-      return { ...v, langScore: score };
-    })
-    .sort((a, b) => (b.langScore || 0) - (a.langScore || 0));
+export interface CategoryItem {
+  label: string;
+  id: string;
+  isVirtual?: boolean;
 }
 
-const DYNAMIC_CATEGORIES = [
-  { label: "All", id: "" },
-  { label: "Live Now", id: "live" },
-  { label: "Tech & Science", id: "28" },
-  { label: "Gaming", id: "20" },
-  { label: "Music", id: "10" },
-  { label: "Entertainment", id: "24" },
-  { label: "Podcasts", id: "podcasts" },
-  { label: "Nature & 4K", id: "nature" },
-  { label: "Shorts", id: "shorts" }
+export const VIRTUAL_CATEGORIES: CategoryItem[] = [
+  { label: "All", id: "", isVirtual: true },
+  { label: "Shorts", id: "shorts", isVirtual: true },
+  { label: "Live Now", id: "live", isVirtual: true },
+  { label: "Podcasts", id: "podcasts", isVirtual: true },
+  { label: "Nature & 4K", id: "nature", isVirtual: true }
 ];
+
+export const AVAILABLE_REGIONS = [
+  { code: "IN", label: "India (IN)" },
+  { code: "US", label: "United States (US)" },
+  { code: "GB", label: "United Kingdom (GB)" },
+  { code: "CA", label: "Canada (CA)" },
+  { code: "AU", label: "Australia (AU)" },
+  { code: "JP", label: "Japan (JP)" },
+  { code: "DE", label: "Germany (DE)" }
+];
+
+// Preserves authentic YouTube API rankings without arbitrary language or keyword rejection
+function filterAndRankByLanguage(videos: YtVideo[]): YtVideo[] {
+  return videos;
+}
 
 export default function YouTubeTV() {
   const [activeNav, setActiveNav] = useState("Home");
@@ -237,6 +237,16 @@ export default function YouTubeTV() {
   const [searchResults, setSearchResults] = useState<YtVideo[]>([]);
   const [isSearching, setIsSearching] = useState(false);
 
+  // Dynamic Region & Categories State (100% Dynamic YouTube API)
+  const [regionCode, setRegionCode] = useState<string>(() => {
+    try {
+      return localStorage.getItem("aura_yt_region") || "IN";
+    } catch {
+      return "IN";
+    }
+  });
+  const [categories, setCategories] = useState<CategoryItem[]>(VIRTUAL_CATEGORIES);
+
   // Dynamic Infinite Feed State (ZERO Hardcoding!)
   const [homeFeed, setHomeFeed] = useState<YtVideo[]>([]);
   const [feedPageToken, setFeedPageToken] = useState<string>("");
@@ -248,7 +258,7 @@ export default function YouTubeTV() {
   const [bannerVideos, setBannerVideos] = useState<YtVideo[]>([]);
   const [bannerIndex, setBannerIndex] = useState<number>(0);
 
-  // Live Streams: News only for Home shelf; 60:20:20 (News:Comedy:Movies) for dedicated Live page
+  // Live Streams: Dynamic Genres from YouTube API
   const [liveVideos, setLiveVideos] = useState<YtVideo[]>([]);
   const [newsLiveVideos, setNewsLiveVideos] = useState<YtVideo[]>([]);
   const [liveCategoryFilter, setLiveCategoryFilter] = useState<string>("All");
@@ -257,7 +267,9 @@ export default function YouTubeTV() {
   const [shortsFeed, setShortsFeed] = useState<YtVideo[]>([]);
   const [shortsCache, setShortsCache] = useState<YtVideo[]>([]);
   const [activeShortIndex, setActiveShortIndex] = useState(0);
+  const [shortsPageToken, setShortsPageToken] = useState<string>("");
   const [isLoadingMoreShorts, setIsLoadingMoreShorts] = useState(false);
+  const seenShortIdsRef = useRef<Set<string>>(new Set());
   const shortsContainerRef = useRef<HTMLDivElement | null>(null);
 
   // Watch Time & Liked Store
@@ -280,6 +292,7 @@ export default function YouTubeTV() {
   // Watch-time driven suggestions & top creators
   const [watchtimeTopic, setWatchtimeTopic] = useState<string>("");
   const [topWatchedChannel, setTopWatchedChannel] = useState<string>("");
+  const [topWatchedChannelId, setTopWatchedChannelId] = useState<string>("");
   const [watchtimeSuggestions, setWatchtimeSuggestions] = useState<YtVideo[]>([]);
 
   // Video Player State
@@ -360,6 +373,32 @@ export default function YouTubeTV() {
     };
   }, [playingVideo, hudHovered]);
 
+  // Dynamically fetch assignable categories from official YouTube Data API v3
+  const fetchDynamicCategories = async (reg: string) => {
+    try {
+      const res = await fetch(`/api/yt/categories?regionCode=${encodeURIComponent(reg)}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.items) {
+          const apiCats: CategoryItem[] = data.items
+            .filter((c: any) => c.snippet?.assignable)
+            .map((c: any) => ({
+              id: c.id,
+              label: c.snippet?.title || "Category",
+              isVirtual: false
+            }));
+          setCategories([...VIRTUAL_CATEGORIES, ...apiCats]);
+        }
+      }
+    } catch (err) {
+      console.warn("Fetch dynamic categories error:", err);
+    }
+  };
+
+  useEffect(() => {
+    fetchDynamicCategories(regionCode);
+  }, [regionCode]);
+
   // Fetch real channel avatar logos from YouTube Data API (up to 50 at once)
   const fetchChannelAvatars = async (channelIds: string[]) => {
     if (!channelIds || channelIds.length === 0) return;
@@ -370,7 +409,7 @@ export default function YouTubeTV() {
 
     try {
       const chunk = missing.slice(0, 50);
-      const url = `https://www.googleapis.com/youtube/v3/channels?part=snippet&id=${chunk.join(",")}&key=${YOUTUBE_API_KEY}`;
+      const url = `https://www.googleapis.com/youtube/v3/channels?part=snippet&id=${chunk.join(",")}&key=${getActiveApiKey()}`;
       const res = await fetch(url);
       if (!res.ok) return;
       const data = await res.json();
@@ -428,7 +467,7 @@ export default function YouTubeTV() {
     if (!videoIds || videoIds.length === 0) return [];
     try {
       const idsParam = Array.from(new Set(videoIds)).slice(0, 50).join(",");
-      const url = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics,liveStreamingDetails&id=${idsParam}&key=${YOUTUBE_API_KEY}`;
+      const url = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics,liveStreamingDetails&id=${idsParam}&key=${getActiveApiKey()}`;
       const res = await fetch(url);
       if (!res.ok) return [];
       const data = await res.json();
@@ -456,7 +495,7 @@ export default function YouTubeTV() {
         } else if (isShort) {
           durationStr = `0:${durationSec.toString().padStart(2, "0")}`;
         } else {
-          durationStr = formatDuration(item.contentDetails?.duration) || "12:30";
+          durationStr = formatDuration(item.contentDetails?.duration) || "";
         }
 
         const viewsStr = isLive
@@ -595,29 +634,49 @@ export default function YouTubeTV() {
 
     const primaryChannel = topChannels[0] || "";
     const primaryTopic = topKeywords.length > 0 ? topKeywords.slice(0, 2).join(" ") : "";
+    const primaryRecord = records.find((r) => r.channelTitle === primaryChannel);
+    const primaryChannelId = primaryRecord?.channelId || "";
 
-    return { primaryChannel, primaryTopic };
+    return { primaryChannel, primaryTopic, primaryChannelId };
   };
 
   useEffect(() => {
     if (watchRecords.length > 0) {
-      const { primaryChannel, primaryTopic } = deriveWatchAffinities(watchRecords);
+      const { primaryChannel, primaryTopic, primaryChannelId } = deriveWatchAffinities(watchRecords);
       setTopWatchedChannel(primaryChannel);
       setWatchtimeTopic(primaryTopic);
+      setTopWatchedChannelId(primaryChannelId);
+      fetchWatchtimeSuggestions(primaryTopic, primaryChannel, primaryChannelId);
     }
-  }, [watchRecords]);
+  }, [watchRecords, regionCode]);
 
   // ---------------------------------------------------------------------------
   // FETCH TOP 15 AI-GENERATED BANNER CAROUSEL (5s Auto-Scroll, Compact)
   // ---------------------------------------------------------------------------
   const fetchBannerVideos = async (topic: string, channel: string) => {
     try {
-      const res = await fetch("/api/yt/home-feed?maxResults=15");
+      const params = new URLSearchParams({ maxResults: "15", regionCode });
+      if (topic) params.set("topic", topic);
+      if (channel) params.set("channel", channel);
+      const res = await fetch(`/api/yt/recommendations?${params.toString()}`);
       if (res.ok) {
         const data = await res.json();
-        if (data && data.items) {
-          const ids = data.items.map((i: any) => i.id?.videoId || i.id).filter(Boolean);
-          const hydrated = await hydrateVideoBatch(ids);
+        if (data && data.items && data.items.length > 0) {
+          const hydrated = data.items.map((item: any) => ({
+            id: item.id?.videoId || item.id,
+            title: item.snippet?.title || "Featured Video",
+            channelTitle: item.snippet?.channelTitle || "Creator",
+            thumbnail:
+              item.snippet?.thumbnails?.maxres?.url ||
+              item.snippet?.thumbnails?.high?.url ||
+              item.snippet?.thumbnails?.medium?.url ||
+              `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`,
+            duration: formatDuration(item.contentDetails?.duration),
+            views: formatViews(item.statistics?.viewCount),
+            timeAgo: formatTimeAgo(item.snippet?.publishedAt),
+            description: item.snippet?.description || "",
+            badge: "AI Top Pick"
+          }));
           const filtered = filterAndRankByLanguage(hydrated);
           if (filtered.length > 0) {
             setBannerVideos(filtered.slice(0, 15));
@@ -627,6 +686,34 @@ export default function YouTubeTV() {
       }
     } catch (err) {
       console.warn("Fetch banner error:", err);
+    }
+  };
+
+  // Fetch Watchtime-Based AI Suggestions dynamically from official YouTube API
+  const fetchWatchtimeSuggestions = async (topic: string, channel: string, channelId?: string) => {
+    try {
+      const params = new URLSearchParams({ maxResults: "12", regionCode });
+      if (channelId) params.set("channelId", channelId);
+      else if (channel) params.set("channel", channel);
+      if (topic) params.set("topic", topic);
+
+      const res = await fetch(`/api/yt/recommendations?${params.toString()}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.items && data.items.length > 0) {
+          const ids = data.items.map((i: any) => i.id?.videoId || i.id).filter(Boolean);
+          const hydrated = await hydrateVideoBatch(ids);
+          const mapped = hydrated.map((v) => ({
+            ...v,
+            badge: "Recommended"
+          }));
+          if (mapped.length > 0) {
+            setWatchtimeSuggestions(mapped);
+          }
+        }
+      }
+    } catch (err) {
+      console.warn("Fetch watchtime suggestions error:", err);
     }
   };
 
@@ -648,11 +735,12 @@ export default function YouTubeTV() {
   };
 
   // ---------------------------------------------------------------------------
-  // FETCH LIVE STREAMS: NEWS ONLY FOR HOME; 60:20:20 FOR DEDICATED LIVE PAGE
+  // FETCH LIVE STREAMS: DYNAMIC GENRES FROM YOUTUBE DATA API V3
   // ---------------------------------------------------------------------------
-  const fetchLiveStreams = async () => {
+  const fetchLiveStreams = async (category = "All") => {
     try {
-      const res = await fetch("/api/yt/live-streams");
+      const catParam = category !== "All" ? `&category=${encodeURIComponent(category)}` : "";
+      const res = await fetch(`/api/yt/live-streams?regionCode=${regionCode}${catParam}&maxResults=30`);
       if (res.ok) {
         const data = await res.json();
         if (data && data.items) {
@@ -664,18 +752,13 @@ export default function YouTubeTV() {
             thumbnail: item.thumbnail,
             duration: "",
             isLive: true,
-            badge: item.categoryTag || "News",
-            categoryTag: item.categoryTag || "News",
+            badge: item.categoryTag || "Live",
+            categoryTag: item.categoryTag || "Live",
             views: item.views || "Live now"
           }));
 
-          const filtered = filterAndRankByLanguage(items);
-          const newsStreams = filtered.filter((v) => v.categoryTag === "News");
-          const comedyStreams = filtered.filter((v) => v.categoryTag === "Comedy");
-          const moviesStreams = filtered.filter((v) => v.categoryTag === "Movies");
-
-          setNewsLiveVideos(newsStreams);
-          setLiveVideos([...newsStreams, ...comedyStreams, ...moviesStreams]);
+          setLiveVideos(items);
+          setNewsLiveVideos(items.slice(0, 6));
         }
       }
     } catch (err) {
@@ -684,25 +767,28 @@ export default function YouTubeTV() {
   };
 
   // ---------------------------------------------------------------------------
-  // FETCH SHORTS FEED & 3+2 SLIDING WINDOW CACHE ENGINE
+  // FETCH SHORTS FEED & 3+2 SLIDING WINDOW CACHE ENGINE (PAGINATED, INFINITE)
   // ---------------------------------------------------------------------------
   const fetchShortsFeed = async () => {
     try {
-      const res = await fetch("/api/yt/shorts");
+      const res = await fetch(`/api/yt/shorts?regionCode=${regionCode}&maxResults=25`);
       if (res.ok) {
         const data = await res.json();
         if (data && data.items) {
+          if (data.nextPageToken) setShortsPageToken(data.nextPageToken);
           const ids = data.items.map((i: any) => i.id?.videoId || i.id).filter(Boolean);
           const hydrated = await hydrateVideoBatch(ids);
-          const filtered = filterAndRankByLanguage(hydrated).map((v) => ({
+          const shorts = hydrated.map((v) => ({
             ...v,
             isShort: true,
             badge: "Shorts"
           }));
 
-          setShortsFeed(filtered);
-          // Initial sliding window: 3 past, active, 2 upcoming
-          setShortsCache(filtered.slice(0, 3));
+          const unseen = shorts.filter((v) => !seenShortIdsRef.current.has(v.id));
+          unseen.forEach((v) => seenShortIdsRef.current.add(v.id));
+
+          setShortsFeed(unseen);
+          setShortsCache(unseen.slice(0, 3));
         }
       }
     } catch (err) {
@@ -724,49 +810,56 @@ export default function YouTubeTV() {
       return;
     }
 
-    // Sliding window: exactly up to 3 past + current + up to 2 upcoming (max 6 items)
+    // Sliding window: exactly up to 3 past + current + up to 2 upcoming
     const startIdx = Math.max(0, activeShortIndex - 3);
     const endIdx = Math.min(shortsFeed.length, activeShortIndex + 3);
     setShortsCache(shortsFeed.slice(startIdx, endIdx));
 
-    // Near end -> load more shorts
+    // Near end -> proactively fetch next page of distinct shorts
     if (activeShortIndex >= shortsFeed.length - 3 && !isLoadingMoreShorts) {
       loadMoreShorts();
     }
   }, [activeNav, activeShortIndex, shortsFeed.length]);
 
   const handlePrevShort = () => {
-    setActiveShortIndex((prev) => (prev > 0 ? prev - 1 : shortsFeed.length - 1));
-    triggerToast("✨ Unlocked previous Short");
+    setActiveShortIndex((prev) => (prev > 0 ? prev - 1 : 0));
   };
 
   const handleNextShort = () => {
     setActiveShortIndex((prev) => {
       const next = prev + 1;
-      return next < shortsFeed.length ? next : 0;
+      if (next < shortsFeed.length) {
+        return next;
+      }
+      // Never loop back to 0! Proactively load more shorts and hold position
+      loadMoreShorts();
+      return prev;
     });
-    triggerToast("✨ Unlocked next Short (AI Recommendation)");
   };
 
   const loadMoreShorts = async () => {
     if (isLoadingMoreShorts) return;
     setIsLoadingMoreShorts(true);
     try {
-      const res = await fetch("/api/yt/shorts");
+      const tokenParam = shortsPageToken ? `&pageToken=${encodeURIComponent(shortsPageToken)}` : "";
+      const res = await fetch(`/api/yt/shorts?regionCode=${regionCode}&maxResults=25${tokenParam}`);
       if (res.ok) {
         const data = await res.json();
         if (data && data.items) {
+          if (data.nextPageToken) setShortsPageToken(data.nextPageToken);
           const ids = data.items.map((i: any) => i.id?.videoId || i.id).filter(Boolean);
-          const currentIds = new Set(shortsFeed.map((s) => s.id));
-          const uniqueIds = ids.filter((id: string) => !currentIds.has(id));
-          if (uniqueIds.length > 0) {
-            const hydrated = await hydrateVideoBatch(uniqueIds);
-            const filtered = filterAndRankByLanguage(hydrated).map((v) => ({
-              ...v,
-              isShort: true,
-              badge: "Shorts"
-            }));
-            setShortsFeed((prev) => [...prev, ...filtered]);
+          const hydrated = await hydrateVideoBatch(ids);
+          const shorts = hydrated.map((v) => ({
+            ...v,
+            isShort: true,
+            badge: "Shorts"
+          }));
+
+          const unseen = shorts.filter((v) => !seenShortIdsRef.current.has(v.id));
+          unseen.forEach((v) => seenShortIdsRef.current.add(v.id));
+
+          if (unseen.length > 0) {
+            setShortsFeed((prev) => [...prev, ...unseen]);
           }
         }
       }
@@ -869,10 +962,11 @@ export default function YouTubeTV() {
     setTopWatchedChannel(primaryChannel);
     setWatchtimeTopic(primaryTopic);
 
-    // Fetch Banner, Live Streams, and Shorts in parallel
+    // Fetch Banner, Live Streams, Shorts, and Watchtime Suggestions in parallel
     fetchBannerVideos(primaryTopic, primaryChannel);
     fetchLiveStreams();
-    fetchShortsFeed();
+    fetchShortsFeed(1);
+    fetchWatchtimeSuggestions(primaryTopic, primaryChannel);
 
     try {
       refreshCounterRef.current += 1;
@@ -888,7 +982,6 @@ export default function YouTubeTV() {
           filtered.forEach((v) => seenVideoIdsRef.current.add(v.id));
 
           setHomeFeed(filtered);
-          setWatchtimeSuggestions(filtered.slice(0, 8));
           if (filtered.length > 0) setHeroVideo(filtered[0]);
 
           if (isInitial) {
@@ -1728,7 +1821,7 @@ export default function YouTubeTV() {
                 <div className="yt-tv-shorts-viewport">
                   <iframe
                     key={currentShort.id}
-                    src={`https://www.youtube-nocookie.com/embed/${currentShort.id}?autoplay=1&enablejsapi=1&loop=1&playlist=${currentShort.id}&rel=0&controls=1&modestbranding=1`}
+                    src={`https://www.youtube-nocookie.com/embed/${currentShort.id}?autoplay=1&enablejsapi=1&rel=0&controls=1&modestbranding=1`}
                     title={currentShort.title}
                     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                     allowFullScreen
@@ -1860,57 +1953,63 @@ export default function YouTubeTV() {
           {/* ============================================================= */}
           {/* DEDICATED LIVE PAGE (60:20:20 News:Comedy:Movies)             */}
           {/* ============================================================= */}
-          {activeNav === "Live" && (
-            <section className="yt-tv-section">
-              <div className="yt-tv-section-head">
-                <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-                  <span className="yt-tv-live-badge" style={{ position: "static" }}>
-                    <span className="yt-tv-live-dot" /> LIVE 60:20:20
-                  </span>
-                  <h2>Active Live Broadcasts ({liveVideos.length})</h2>
-                  <div style={{ display: "flex", gap: "8px", marginLeft: "12px", flexWrap: "wrap" }}>
-                    {["All", "News", "Comedy", "Movies"].map((cat) => (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => setLiveCategoryFilter(cat)}
-                        style={{
-                          padding: "4px 12px",
-                          borderRadius: "999px",
-                          fontSize: "11px",
-                          fontWeight: 600,
-                          border: liveCategoryFilter === cat ? "1px solid #ff3b47" : "1px solid rgba(255,255,255,0.15)",
-                          background: liveCategoryFilter === cat ? "rgba(255,59,71,0.25)" : "rgba(255,255,255,0.06)",
-                          color: liveCategoryFilter === cat ? "#ffffff" : "rgba(255,255,255,0.7)",
-                          cursor: "pointer"
-                        }}
-                      >
-                        {cat === "All"
-                          ? "All (60:20:20)"
-                          : cat === "News"
-                          ? "News (60% · 12 channels)"
-                          : cat === "Comedy"
-                          ? "Comedy (20% · 4 channels)"
-                          : "Movies (20% · 4 channels)"}
-                      </button>
-                    ))}
+          {activeNav === "Live" && (() => {
+            const displayedLiveVideos = liveCategoryFilter === "All"
+              ? liveVideos
+              : liveVideos.filter((v) => (v.categoryTag || v.badge) === liveCategoryFilter);
+            const liveNewsCount = liveVideos.filter((v) => (v.categoryTag || v.badge) === "News").length;
+            const liveComedyCount = liveVideos.filter((v) => (v.categoryTag || v.badge) === "Comedy").length;
+            const liveMoviesCount = liveVideos.filter((v) => (v.categoryTag || v.badge) === "Movies").length;
+
+            return (
+              <section className="yt-tv-section">
+                <div className="yt-tv-section-head">
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                    <span className="yt-tv-live-badge" style={{ position: "static" }}>
+                      <span className="yt-tv-live-dot" /> LIVE 60:20:20
+                    </span>
+                    <h2>Active Live Broadcasts ({displayedLiveVideos.length})</h2>
+                    <div style={{ display: "flex", gap: "8px", marginLeft: "12px", flexWrap: "wrap" }}>
+                      {["All", "News", "Comedy", "Movies"].map((cat) => (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setLiveCategoryFilter(cat)}
+                          style={{
+                            padding: "4px 12px",
+                            borderRadius: "999px",
+                            fontSize: "11px",
+                            fontWeight: 600,
+                            border: liveCategoryFilter === cat ? "1px solid #ff3b47" : "1px solid rgba(255,255,255,0.15)",
+                            background: liveCategoryFilter === cat ? "rgba(255,59,71,0.25)" : "rgba(255,255,255,0.06)",
+                            color: liveCategoryFilter === cat ? "#ffffff" : "rgba(255,255,255,0.7)",
+                            cursor: "pointer"
+                          }}
+                        >
+                          {cat === "All"
+                            ? `All (${liveVideos.length})`
+                            : cat === "News"
+                            ? `News 60% (${liveNewsCount})`
+                            : cat === "Comedy"
+                            ? `Comedy 20% (${liveComedyCount})`
+                            : `Movies 20% (${liveMoviesCount})`}
+                        </button>
+                      ))}
+                    </div>
                   </div>
+                  <button type="button" onClick={() => fetchLiveStreams(true)}>
+                    Refresh Streams <span>↻</span>
+                  </button>
                 </div>
-                <button type="button" onClick={fetchLiveStreams}>
-                  Refresh Streams <span>↻</span>
-                </button>
-              </div>
-              <div className="yt-tv-card-row">
-                {(liveCategoryFilter === "All"
-                  ? liveVideos
-                  : liveVideos.filter((v) => v.badge === liveCategoryFilter)
-                ).map((video, idx) =>
-                  renderVideoCard(video, video.id + "-live-" + idx, liveVideos)
-                )}
-              </div>
-              <div className="yt-tv-divider" />
-            </section>
-          )}
+                <div className="yt-tv-card-row">
+                  {displayedLiveVideos.map((video, idx) =>
+                    renderVideoCard(video, video.id + "-live-" + idx, liveVideos)
+                  )}
+                </div>
+                <div className="yt-tv-divider" />
+              </section>
+            );
+          })()}
 
           {/* ============================================================= */}
           {/* HOME LIVE NEWS SHELF (Render ONLY when Home + All is active)   */}
@@ -1922,7 +2021,7 @@ export default function YouTubeTV() {
                   <span className="yt-tv-live-badge" style={{ position: "static" }}>
                     <span className="yt-tv-live-dot" /> LIVE NEWS
                   </span>
-                  <h2>Live Streams & Broadcasts</h2>
+                  <h2>Live Streams & Broadcasts ({newsLiveVideos.length})</h2>
                 </div>
                 <button type="button" onClick={() => setActiveNav("Live")}>
                   View All Live <span>›</span>
