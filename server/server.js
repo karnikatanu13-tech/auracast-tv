@@ -122,6 +122,8 @@ const server = http.createServer((req, res) => {
   let filePath = '';
   if (pathname === '/' || pathname === '/tv' || pathname === '/tv/' || pathname === '/home.html' || pathname === '/home') {
     filePath = path.join(ROOT_DIR, 'apps', 'tv', 'index.html');
+  } else if (pathname === '/sample' || pathname === '/sample/' || pathname === '/sample.html') {
+    filePath = path.join(ROOT_DIR, 'sample.html');
   } else if (pathname === '/controller' || pathname === '/controller/') {
     filePath = path.join(ROOT_DIR, 'apps', 'controller', 'index.html');
   } else if (

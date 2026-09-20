@@ -1,0 +1,1133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <link rel="icon" type="image/png" href="/downloads/wlpr/ChatGPT%20Image%20May%2031%2C%202026%20at%2002_00_54%20PM.png" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+
+  <title>NetMirror – Watch Movies & TV Series Online</title>
+  <meta name="description" content="Discover movies and TV series with an ultra-clean, modern cinematic streaming UI.">
+
+  <!-- Google Fonts (Plus Jakarta Sans) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <style>
+    /* ==========================================================================
+       1. Global Reset & Theme Variables
+       ========================================================================== */
+    :root {
+      --bg-base: #06090e;
+      --bg-surface: #0c1017;
+      --bg-card: rgba(18, 24, 38, 0.7);
+      --bg-card-hover: rgba(28, 38, 60, 0.85);
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --border-focus: #38bdf8;
+      --text-primary: #f8fafc;
+      --text-muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-glow: rgba(56, 189, 248, 0.28);
+      --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      min-height: 100vh;
+      background-color: var(--bg-base);
+      color: var(--text-primary);
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      overflow-x: hidden;
+      scroll-behavior: smooth;
+    }
+
+    /* Suppress Intrusive Overlays & Popunders */
+    div[style*="z-index: 2147483647"],
+    div[style*="z-index: 999999"],
+    .popunder, .ad-banner, .adsbox {
+      display: none !important;
+      visibility: hidden !important;
+      pointer-events: none !important;
+    }
+
+    /* ==========================================================================
+       2. Sticky Glass Header & Navigation
+       ========================================================================== */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 48px;
+      background: rgba(6, 9, 14, 0.75);
+      backdrop-filter: blur(24px) saturate(1.8);
+      -webkit-backdrop-filter: blur(24px) saturate(1.8);
+      border-bottom: 1px solid var(--border-subtle);
+      transition: background 300ms var(--ease-out);
+    }
+
+    .nav-left {
+      display: flex;
+      align-items: center;
+      gap: 36px;
+    }
+
+    .brand-logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: -0.04em;
+      color: #fff;
+      text-decoration: none;
+    }
+
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 14px var(--accent);
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      list-style: none;
+    }
+
+    .nav-links a {
+      color: var(--text-muted);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 500;
+      transition: color 200ms var(--ease-out);
+      padding: 6px 4px;
+    }
+
+    .nav-links a:hover, .nav-links a.active {
+      color: #fff;
+    }
+
+    .nav-links a.active {
+      font-weight: 600;
+      border-bottom: 2px solid var(--accent);
+    }
+
+    .nav-right {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .search-box {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .search-box input {
+      width: 220px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border-subtle);
+      border-radius: 9999px;
+      padding: 8px 16px 8px 38px;
+      color: #fff;
+      font-size: 13px;
+      outline: none;
+      transition: all 250ms var(--ease-out);
+    }
+
+    .search-box input:focus {
+      width: 290px;
+      background: rgba(255, 255, 255, 0.1);
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-glow);
+    }
+
+    .search-icon {
+      position: absolute;
+      left: 14px;
+      width: 15px;
+      height: 15px;
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+
+    .user-avatar {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #38bdf8, #6366f1);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 14px;
+      color: #fff;
+      cursor: pointer;
+      border: 2px solid rgba(255, 255, 255, 0.15);
+      transition: transform 200ms var(--ease-out);
+    }
+
+    .user-avatar:hover {
+      transform: scale(1.08);
+      border-color: var(--accent);
+    }
+
+    /* ==========================================================================
+       3. Cinematic Hero Billboard
+       ========================================================================== */
+    .hero-section {
+      position: relative;
+      width: 100%;
+      height: 78vh;
+      min-height: 540px;
+      max-height: 820px;
+      display: flex;
+      align-items: flex-end;
+      padding: 0 54px 64px;
+      overflow: hidden;
+    }
+
+    .hero-backdrop {
+      position: absolute;
+      inset: 0;
+      background-size: cover;
+      background-position: center 25%;
+      filter: saturate(1.1) brightness(0.92);
+      transform: scale(1.02);
+      transition: transform 6s cubic-bezier(0.1, 0, 0.2, 1);
+      z-index: 1;
+    }
+
+    .hero-section:hover .hero-backdrop {
+      transform: scale(1.06);
+    }
+
+    .hero-gradient {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(0deg, var(--bg-base) 0%, rgba(6, 9, 14, 0.75) 40%, rgba(6, 9, 14, 0.1) 80%, rgba(6, 9, 14, 0.5) 100%),
+                  linear-gradient(90deg, var(--bg-base) 0%, rgba(6, 9, 14, 0.8) 42%, transparent 85%);
+      z-index: 2;
+    }
+
+    .hero-content {
+      position: relative;
+      z-index: 3;
+      max-width: 680px;
+      animation: hero-fade-up 900ms var(--ease-out) both;
+    }
+
+    .hero-badges {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding: 4px 9px;
+      border-radius: 6px;
+      background: rgba(15, 23, 42, 0.85);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: #fff;
+    }
+
+    .badge.rating {
+      color: #fbbf24;
+      border-color: rgba(251, 191, 36, 0.3);
+    }
+
+    .badge.accent {
+      color: var(--accent);
+      border-color: rgba(56, 189, 248, 0.3);
+    }
+
+    .hero-title {
+      font-size: clamp(2.8rem, 5vw, 4.4rem);
+      font-weight: 800;
+      letter-spacing: -0.04em;
+      line-height: 1.05;
+      margin-bottom: 16px;
+      text-shadow: 0 4px 28px rgba(0, 0, 0, 0.6);
+    }
+
+    .hero-desc {
+      font-size: 15px;
+      line-height: 1.55;
+      color: rgba(255, 255, 255, 0.8);
+      margin-bottom: 26px;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+    }
+
+    .hero-actions {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 13px 26px;
+      border-radius: 9999px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      border: none;
+      transition: all 250ms var(--ease-out);
+      outline: none;
+      text-decoration: none;
+    }
+
+    .btn-primary {
+      background: #fff;
+      color: #06090e;
+      box-shadow: 0 8px 24px rgba(255, 255, 255, 0.2);
+    }
+
+    .btn-primary:hover, .btn-primary:focus-visible {
+      background: var(--accent);
+      color: #04070c;
+      transform: translateY(-2px);
+      box-shadow: 0 12px 30px var(--accent-glow);
+    }
+
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.12);
+      color: #fff;
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+
+    .btn-secondary:hover, .btn-secondary:focus-visible {
+      background: rgba(255, 255, 255, 0.2);
+      transform: translateY(-2px);
+    }
+
+    /* ==========================================================================
+       4. Content Rails & Rows
+       ========================================================================== */
+    .catalog-main {
+      padding: 10px 54px 80px;
+      display: flex;
+      flex-direction: column;
+      gap: 46px;
+    }
+
+    .content-row {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .row-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+    }
+
+    .row-title {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #fff;
+    }
+
+    .row-link {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--accent);
+      text-decoration: none;
+      transition: opacity 200ms var(--ease-out);
+    }
+
+    .row-link:hover {
+      opacity: 0.8;
+      text-decoration: underline;
+    }
+
+    .card-slider {
+      display: flex;
+      gap: 18px;
+      overflow-x: auto;
+      scroll-behavior: smooth;
+      padding: 10px 4px 22px;
+      scrollbar-width: none;
+    }
+
+    .card-slider::-webkit-scrollbar {
+      display: none;
+    }
+
+    /* Poster Card */
+    .card {
+      flex: 0 0 220px;
+      position: relative;
+      border-radius: 12px;
+      overflow: hidden;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      transition: transform 300ms var(--ease-out), box-shadow 300ms var(--ease-out), border-color 300ms var(--ease-out);
+      cursor: pointer;
+      outline: none;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .card-thumb-wrap {
+      position: relative;
+      width: 100%;
+      height: 310px;
+      overflow: hidden;
+      background: #111622;
+    }
+
+    .card-thumb {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transition: transform 450ms var(--ease-out), filter 450ms var(--ease-out);
+    }
+
+    .card-badge-top {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      z-index: 2;
+    }
+
+    .card-overlay {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(0deg, rgba(6, 9, 14, 0.95) 0%, rgba(6, 9, 14, 0.3) 50%, transparent 100%);
+      opacity: 0;
+      transition: opacity 250ms var(--ease-out);
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      padding: 14px;
+      z-index: 3;
+    }
+
+    .card:hover, .card:focus-visible {
+      transform: scale(1.06) translateY(-6px);
+      border-color: var(--accent);
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.7), 0 0 24px var(--accent-glow);
+      z-index: 10;
+    }
+
+    .card:hover .card-thumb, .card:focus-visible .card-thumb {
+      transform: scale(1.08);
+      filter: brightness(1.1);
+    }
+
+    .card:hover .card-overlay, .card:focus-visible .card-overlay {
+      opacity: 1;
+    }
+
+    .card-meta {
+      padding: 12px 14px 14px;
+      background: var(--bg-surface);
+    }
+
+    .card-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: #fff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-bottom: 4px;
+    }
+
+    .card-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Wide Landscape Card (for Series/Backdrop rows) */
+    .card.wide {
+      flex: 0 0 340px;
+    }
+
+    .card.wide .card-thumb-wrap {
+      height: 195px;
+    }
+
+    /* ==========================================================================
+       5. Interactive Video Player Modal
+       ========================================================================== */
+    .player-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 200;
+      background: rgba(0, 0, 0, 0.94);
+      backdrop-filter: blur(28px);
+      -webkit-backdrop-filter: blur(28px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 350ms var(--ease-out);
+    }
+
+    .player-modal.is-open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .player-box {
+      position: relative;
+      width: min(94vw, 1160px);
+      aspect-ratio: 16 / 9;
+      background: #000;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid var(--border-subtle);
+      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.9), 0 0 40px var(--accent-glow);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .player-canvas {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .player-controls {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(0deg, rgba(0, 0, 0, 0.85) 0%, transparent 30%, transparent 70%, rgba(0, 0, 0, 0.7) 100%);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 24px 32px;
+      opacity: 1;
+      transition: opacity 300ms var(--ease-out);
+    }
+
+    .player-controls.is-hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .player-top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: #fff;
+    }
+
+    .player-title-info strong {
+      font-size: 18px;
+      font-weight: 700;
+      display: block;
+    }
+
+    .player-title-info span {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .player-close-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 200ms var(--ease-out);
+    }
+
+    .player-close-btn:hover {
+      background: rgba(255, 255, 255, 0.25);
+    }
+
+    .player-bottom-bar {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .scrubber {
+      width: 100%;
+      height: 6px;
+      background: rgba(255, 255, 255, 0.25);
+      border-radius: 3px;
+      position: relative;
+      cursor: pointer;
+    }
+
+    .scrubber-progress {
+      height: 100%;
+      width: 28%;
+      background: var(--accent);
+      border-radius: 3px;
+      box-shadow: 0 0 10px var(--accent);
+    }
+
+    .controls-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .controls-left, .controls-right {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .ctrl-btn {
+      background: none;
+      border: none;
+      color: #fff;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      opacity: 0.9;
+      transition: opacity 150ms var(--ease-out);
+    }
+
+    .ctrl-btn:hover {
+      opacity: 1;
+      color: var(--accent);
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 30px;
+      right: 30px;
+      z-index: 300;
+      padding: 12px 20px;
+      background: rgba(14, 20, 30, 0.92);
+      backdrop-filter: blur(16px);
+      border: 1px solid var(--accent);
+      border-radius: 10px;
+      color: #fff;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 0 20px var(--accent-glow);
+      transform: translateY(100px);
+      opacity: 0;
+      transition: all 300ms var(--ease-out);
+      pointer-events: none;
+    }
+
+    .toast.show {
+      transform: translateY(0);
+      opacity: 1;
+    }
+
+    @keyframes hero-fade-up {
+      from { opacity: 0; transform: translateY(24px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @media (max-width: 860px) {
+      .site-header { padding: 14px 20px; }
+      .nav-links { display: none; }
+      .hero-section { padding: 0 24px 44px; height: 60vh; }
+      .catalog-main { padding: 10px 24px 60px; }
+      .hero-title { font-size: 2.2rem; }
+      .card { flex: 0 0 160px; }
+      .card-thumb-wrap { height: 230px; }
+      .card.wide { flex: 0 0 260px; }
+      .card.wide .card-thumb-wrap { height: 150px; }
+    }
+  </style>
+</head>
+
+<body>
+  <div id="root">
+    <!-- Top Header -->
+    <header class="site-header">
+      <div class="nav-left">
+        <a href="#" class="brand-logo">
+          <span class="brand-dot"></span>
+          <span>NETMIRROR</span>
+        </a>
+        <ul class="nav-links">
+          <li><a href="#" class="active">Home</a></li>
+          <li><a href="#trending">Movies</a></li>
+          <li><a href="#series">TV Series</a></li>
+          <li><a href="#top10">Top 10</a></li>
+          <li><a href="#watchlist">My List</a></li>
+        </ul>
+      </div>
+      <div class="nav-right">
+        <div class="search-box">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+          <input type="text" id="search-input" placeholder="Search titles, actors, genres..." />
+        </div>
+        <div class="user-avatar" title="Pranav Profile">P</div>
+      </div>
+    </header>
+
+    <!-- Billboard Hero Section -->
+    <section class="hero-section">
+      <div class="hero-backdrop" style="background-image: url('/downloads/wlpr/pexels-kienvirak-4826377.jpg');"></div>
+      <div class="hero-gradient"></div>
+      <div class="hero-content">
+        <div class="hero-badges">
+          <span class="badge accent">#1 Trending Globally</span>
+          <span class="badge rating">★ 9.6</span>
+          <span class="badge">4K Ultra HD</span>
+          <span class="badge">Dolby Atmos</span>
+        </div>
+        <h1 class="hero-title">CHRONOS: 2088</h1>
+        <p class="hero-desc">
+          When an underground temporal hacker in Neo-Berlin uncovers an artificial memory loop in the global grid, she must infiltrate the orbital mainframe before the reality synchronization protocol purges her timeline.
+        </p>
+        <div class="hero-actions">
+          <button class="btn btn-primary" id="btn-hero-play" onclick="openPlayer('CHRONOS: 2088', '2h 18m • 4K HDR • Sci-Fi Thriller')">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            <span>Watch Now</span>
+          </button>
+          <button class="btn btn-secondary" onclick="toggleWatchlist('CHRONOS: 2088')">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <span>Add to Watchlist</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Content Rows -->
+    <main class="catalog-main">
+
+      <!-- Row 1: Trending Movies -->
+      <section class="content-row" id="trending">
+        <div class="row-header">
+          <h2 class="row-title">Trending Movies</h2>
+          <a href="#" class="row-link">Explore all (38)</a>
+        </div>
+        <div class="card-slider" id="slider-trending">
+          <div class="card" tabindex="0" onclick="openPlayer('Cyberpunk: Protocol Zero', '1h 54m • 4K HDR')">
+            <div class="card-thumb-wrap">
+              <img class="card-thumb" src="/downloads/wlpr/pexels-kienvirak-4932836.jpg" alt="Movie" loading="lazy" />
+              <div class="card-badge-top"><span class="badge rating">★ 9.2</span></div>
+              <div class="card-overlay">
+                <span class="badge accent">98% Match</span>
+              </div>
+            </div>
+            <div class="card-meta">
+              <div class="card-title">Protocol Zero</div>
+              <div class="card-sub"><span>2026</span><span>•</span><span>Cyberpunk</span><span>•</span><span>4K</span></div>
+            </div>
+          </div>
+
+          <div class="card" tabindex="0" onclick="openPlayer('Northern Lights: Arctic Void', '2h 08m • 4K UHD')">
+            <div class="card-thumb-wrap">
+              <img class="card-thumb" src="/downloads/wlpr/pexels-joshuaworoniecki-9713110.jpg" alt="Movie" loading="lazy" />
+              <div class="card-badge-top"><span class="badge rating">★ 8.9</span></div>
+              <div class="card-overlay"><span class="badge accent">95% Match</span></div>
+            </div>
+            <div class="card-meta">
+              <div class="card-title">Arctic Void</div>
+              <div class="card-sub"><span>2025</span><span>•</span><span>Mystery</span><span>•</span><span>HDR</span></div>
+            </div>
+          </div>
+
+          <div class="card" tabindex="0" onclick="openPlayer('Cosmic Horizons', '2h 32m • Dolby Atmos')">
+            <div class="card-thumb-wrap">
+              <img class="card-thumb" src="/downloads/wlpr/javier-miranda-NOBHX-kLLvc-unsplash.jpg" alt="Movie" loading="lazy" />
+              <div class="card-badge-top"><span class="badge rating">★ 9.4</span></div>
+              <div class="card-overlay"><span class="badge accent">99% Match</span></div>
+            </div>
+            <div class="card-meta">
+              <div class="card-title">Cosmic Horizons</div>
+              <div class="card-sub"><span>2026</span><span>•</span><span>Sci-Fi</span><span>•</span><span>Atmos</span></div>
+            </div>
+          </div>
+
+          <div class="card" tabindex="0" onclick="openPlayer('The Mountain Hermit', '1h 48m • 4K')">
+            <div class="card-thumb-wrap">
+              <img class="card-thumb" src="/downloads/wlpr/aravind-sreekumar-nair-PrDG8d9_C_c-unsplash.jpg" alt="Movie" loading="lazy" />
+              <div class="card-badge-top"><span class="badge rating">★ 8.7</span></div>
+              <div class="card-overlay"><span class="badge accent">92% Match</span></div>
+            </div>
+            <div class="card-meta">
+              <div class="card-title">The Mountain Hermit</div>
+              <div class="card-sub"><span>2024</span><span>•</span><span>Drama</span><span>•</span><span>4K</span></div>
+            </div>
+          </div>
+
+          <div class="card" tabindex="0" onclick="openPlayer('Dune Syndicate', '2h 20m • 4K')">
+            <div class="card-thumb-wrap">
+              <img class="card-thumb" src="/downloads/wlpr/ryan-hutton-Jztmx9yqjBw-unsplash.jpg" alt="Movie" loading="lazy" />
+              <div class="card-badge-top"><span class="badge rating">★ 9.1</span></div>
+              <div class="card-overlay"><span class="badge accent">96% Match</span></div>
+            </div>
+            <div class="card-meta">
+              <div class="card-title">Dune Syndicate</div>
+              <div class="card-sub"><span>2026</span><span>•</span><span>Action</span><span>•</span><span>4K</span></div>
+            </div>
+          </div>
+
+          <div class="card" tabindex="0" onclick="openPlayer('Neon Odyssey', '1h 50m • 4K')">
+            <div class="card-thumb-wrap">
+              <img class="card-thumb" src="/downloads/wlpr/ChatGPT%20Image%20May%2031%2C%202026%20at%2002_00_54%20PM.png" alt="Movie" loading="lazy" />
+              <div class="card-badge-top"><span class="badge rating">★ 8.8</span></div>
+              <div class="card-overlay"><span class="badge accent">94% Match</span></div>
+            </div>
+            <div class="card-meta">
+              <div class="card-title">Neon Odyssey</div>
+              <div class="card-sub"><span>2026</span><span>•</span><span>Animation</span><span>•</span><span>4K</span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Row 2: Critically Acclaimed Series (Wide Cinema Format) -->
+      <section class="content-row" id="series">
+        <div class="row-header">
+          <h2 class="row-title">Binge-Worthy Series</h2>
+          <a href="#" class="row-link">View all series</a>
+        </div>
+        <div class="card-slider">
+          <div class="card wide" tabindex="0" onclick="openPlayer('Solaris: Deep Station', 'Season 3 • 8 Episodes • 4K')">
+            <div class="card-thumb-wrap">
+              <img class="card-thumb" src="/downloads/wlpr/pexels-eclipse-chasers-716719984-36620445.jpg" alt="Series" loading="lazy" />
+              <div class="card-badge-top"><span class="badge accent">Season 3</span></div>
+              <div class="card-overlay"><span class="badge rating">★ 9.5 Critic Score</span></div>
+            </div>
+            <div class="card-meta">
+              <div class="card-title">Solaris: Deep Station</div>
+              <div class="card-sub"><span>8 Episodes</span><span>•</span><span>Space Thriller</span><span>•</span><span>UHD</span></div>
+            </div>
+          </div>
+
+          <div class="card wide" tabindex="0" onclick="openPlayer('Kolkata Noir', 'Season 2 • 10 Episodes • HDR')">
+            <div class="card-thumb-wrap">
+              <img class="card-thumb" src="/downloads/wlpr/pexels-kolkatarchobiwala-14097679.jpg" alt="Series" loading="lazy" />
+              <div class="card-badge-top"><span class="badge accent">Season 2</span></div>
+              <div class="card-overlay"><span class="badge rating">★ 9.3 Critic Score</span></div>
+            </div>
+            <div class="card-meta">
+              <div class="card-title">Kolkata Noir</div>
+              <div class="card-sub"><span>10 Episodes</span><span>•</span><span>Crime Drama</span><span>•</span><span>HDR</span></div>
+            </div>
+          </div>
+
+          <div class="card wide" tabindex="0" onclick="openPlayer('Nordic Shadows', 'Season 1 • 6 Episodes • 4K')">
+            <div class="card-thumb-wrap">
+              <img class="card-thumb" src="/downloads/wlpr/pexels-martin-magnemyr-2914907-5234041.jpg" alt="Series" loading="lazy" />
+              <div class="card-badge-top"><span class="badge accent">New Series</span></div>
+              <div class="card-overlay"><span class="badge rating">★ 9.0 Critic Score</span></div>
+            </div>
+            <div class="card-meta">
+              <div class="card-title">Nordic Shadows</div>
+              <div class="card-sub"><span>6 Episodes</span><span>•</span><span>Psychological</span><span>•</span><span>4K</span></div>
+            </div>
+          </div>
+
+          <div class="card wide" tabindex="0" onclick="openPlayer('Empire of Dust', 'Mini-Series • 4 Parts • HDR')">
+            <div class="card-thumb-wrap">
+              <img class="card-thumb" src="/downloads/wlpr/pexels-danieljschwarz-34335198.jpg" alt="Series" loading="lazy" />
+              <div class="card-badge-top"><span class="badge accent">Limited Series</span></div>
+              <div class="card-overlay"><span class="badge rating">★ 9.4 Critic Score</span></div>
+            </div>
+            <div class="card-meta">
+              <div class="card-title">Empire of Dust</div>
+              <div class="card-sub"><span>4 Parts</span><span>•</span><span>Historical Fiction</span><span>•</span><span>HDR</span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Row 3: Top 10 Today -->
+      <section class="content-row" id="top10">
+        <div class="row-header">
+          <h2 class="row-title">Top 10 in India Today</h2>
+          <a href="#" class="row-link">Live rankings</a>
+        </div>
+        <div class="card-slider">
+          <div class="card" tabindex="0" onclick="openPlayer('#1 Quantum Rift', '2h 14m • 4K')">
+            <div class="card-thumb-wrap">
+              <img class="card-thumb" src="/downloads/wlpr/pexels-itsjatindubey-30816806.jpg" alt="Top 1" loading="lazy" />
+              <div class="card-badge-top"><span class="badge rating">#1 In Movies</span></div>
+              <div class="card-overlay"><span class="badge accent">99% Match</span></div>
+            </div>
+            <div class="card-meta">
+              <div class="card-title">Quantum Rift</div>
+              <div class="card-sub"><span>2026</span><span>•</span><span>Action / Sci-Fi</span></div>
+            </div>
+          </div>
+
+          <div class="card" tabindex="0" onclick="openPlayer('#2 Midnight in Varanasi', '2h 05m • 4K')">
+            <div class="card-thumb-wrap">
+              <img class="card-thumb" src="/downloads/wlpr/pexels-givegita-15456701.jpg" alt="Top 2" loading="lazy" />
+              <div class="card-badge-top"><span class="badge rating">#2 In Movies</span></div>
+              <div class="card-overlay"><span class="badge accent">97% Match</span></div>
+            </div>
+            <div class="card-meta">
+              <div class="card-title">Midnight in Varanasi</div>
+              <div class="card-sub"><span>2026</span><span>•</span><span>Spiritual Thriller</span></div>
+            </div>
+          </div>
+
+          <div class="card" tabindex="0" onclick="openPlayer('#3 Whispers of the Rainforest', '1h 38m • 4K')">
+            <div class="card-thumb-wrap">
+              <img class="card-thumb" src="/downloads/wlpr/pexels-friededia-30649280.jpg" alt="Top 3" loading="lazy" />
+              <div class="card-badge-top"><span class="badge rating">#3 In Movies</span></div>
+              <div class="card-overlay"><span class="badge accent">94% Match</span></div>
+            </div>
+            <div class="card-meta">
+              <div class="card-title">Whispers of Rainforest</div>
+              <div class="card-sub"><span>2025</span><span>•</span><span>Documentary</span></div>
+            </div>
+          </div>
+
+          <div class="card" tabindex="0" onclick="openPlayer('#4 City of Ghosts', '2h 11m • 4K')">
+            <div class="card-thumb-wrap">
+              <img class="card-thumb" src="/downloads/wlpr/pexels-donaldtong94-55787.jpg" alt="Top 4" loading="lazy" />
+              <div class="card-badge-top"><span class="badge rating">#4 In Movies</span></div>
+              <div class="card-overlay"><span class="badge accent">93% Match</span></div>
+            </div>
+            <div class="card-meta">
+              <div class="card-title">City of Ghosts</div>
+              <div class="card-sub"><span>2026</span><span>•</span><span>Horror / Mystery</span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Interactive Cinema Player Modal -->
+    <div class="player-modal" id="player-modal">
+      <div class="player-box">
+        <canvas id="player-canvas" class="player-canvas" width="1280" height="720"></canvas>
+        <div class="player-controls" id="player-controls">
+          <div class="player-top-bar">
+            <div class="player-title-info">
+              <strong id="player-stream-title">CHRONOS: 2088</strong>
+              <span id="player-stream-sub">4K Ultra HD • Dolby Atmos 5.1 • HDR10+</span>
+            </div>
+            <button class="player-close-btn" onclick="closePlayer()" title="Close Player (Esc)">✕</button>
+          </div>
+          <div class="player-bottom-bar">
+            <div class="scrubber" onclick="handleScrub(event)">
+              <div class="scrubber-progress" id="scrubber-progress"></div>
+            </div>
+            <div class="controls-row">
+              <div class="controls-left">
+                <button class="ctrl-btn" id="btn-play-pause" onclick="togglePlay()">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+                  <span>Pause</span>
+                </button>
+                <button class="ctrl-btn" onclick="showToast('Skipped back 10s')">⏪ 10s</button>
+                <button class="ctrl-btn" onclick="showToast('Skipped forward 10s')">⏩ 10s</button>
+                <button class="ctrl-btn" onclick="toggleMute()">🔊 Volume: 100%</button>
+                <span style="font-size: 13px; color: var(--text-muted); font-variant-numeric: tabular-nums;">
+                  <span id="time-current">24:18</span> / 2:18:40
+                </span>
+              </div>
+              <div class="controls-right">
+                <button class="ctrl-btn" onclick="showToast('Subtitles: English [CC] Active')">💬 English [CC]</button>
+                <button class="ctrl-btn" onclick="showToast('Quality: 4K UHD Bitrate 24.5 Mbps')">⚙ 4K UHD</button>
+                <button class="ctrl-btn" onclick="toggleFullscreen()">⛶ Fullscreen</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Toast Message -->
+    <div class="toast" id="toast-msg"></div>
+
+  </div>
+
+  <!-- Interactive JavaScript Engine -->
+  <script>
+    let isPlaying = true;
+    let canvasAnimId = null;
+    let currentTimeSec = 1458;
+    let toastTimeout = null;
+
+    // Toast Notifier
+    function showToast(msg) {
+      const toast = document.getElementById('toast-msg');
+      if (!toast) return;
+      toast.textContent = msg;
+      toast.classList.add('show');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => toast.classList.remove('show'), 2200);
+    }
+
+    function toggleWatchlist(title) {
+      showToast(`✓ Added "${title}" to your Watchlist`);
+    }
+
+    // Open Player
+    function openPlayer(title, sub) {
+      document.getElementById('player-stream-title').textContent = title;
+      document.getElementById('player-stream-sub').textContent = sub || '4K HDR • Dolby Atmos 5.1';
+      const modal = document.getElementById('player-modal');
+      modal.classList.add('is-open');
+      isPlaying = true;
+      startCinematicCanvas();
+      showToast(`Now Streaming: ${title}`);
+    }
+
+    // Close Player
+    function closePlayer() {
+      const modal = document.getElementById('player-modal');
+      modal.classList.remove('is-open');
+      isPlaying = false;
+      if (canvasAnimId) cancelAnimationFrame(canvasAnimId);
+    }
+
+    // Toggle Play/Pause
+    function togglePlay() {
+      isPlaying = !isPlaying;
+      const btn = document.getElementById('btn-play-pause');
+      if (isPlaying) {
+        btn.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg><span>Pause</span>';
+        showToast('Resumed');
+      } else {
+        btn.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg><span>Play</span>';
+        showToast('Paused');
+      }
+    }
+
+    function toggleMute() {
+      showToast('Volume set to 100%');
+    }
+
+    function toggleFullscreen() {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
+    }
+
+    function handleScrub(e) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      document.getElementById('scrubber-progress').style.width = (pct * 100) + '%';
+      showToast(`Seeked to ${Math.round(pct * 100)}%`);
+    }
+
+    // Keyboard Shortcuts
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closePlayer();
+      } else if (e.code === 'Space' && document.getElementById('player-modal').classList.contains('is-open')) {
+        e.preventDefault();
+        togglePlay();
+      }
+    });
+
+    // Real-time Canvas Simulation Stream (High-Fidelity Neon Quantum Field)
+    function startCinematicCanvas() {
+      const canvas = document.getElementById('player-canvas');
+      const ctx = canvas.getContext('2d');
+      let t = 0;
+
+      function render() {
+        if (!isPlaying) {
+          canvasAnimId = requestAnimationFrame(render);
+          return;
+        }
+
+        t += 0.02;
+        ctx.fillStyle = '#05080e';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Ambient cyber waves
+        for (let i = 0; i < 4; i++) {
+          ctx.beginPath();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = i % 2 === 0 ? 'rgba(56, 189, 248, 0.45)' : 'rgba(99, 102, 241, 0.35)';
+          for (let x = 0; x < canvas.width; x += 16) {
+            const y = canvas.height / 2 + Math.sin(x * 0.005 + t + i) * 80 * Math.cos(t * 0.5 + i * 0.4);
+            if (x === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        }
+
+        // Central cinema lens flare
+        const grad = ctx.createRadialGradient(
+          canvas.width / 2, canvas.height / 2, 10,
+          canvas.width / 2, canvas.height / 2, 420
+        );
+        grad.addColorStop(0, 'rgba(56, 189, 248, 0.22)');
+        grad.addColorStop(0.5, 'rgba(99, 102, 241, 0.08)');
+        grad.addColorStop(1, 'transparent');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Live stream watermark
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+        ctx.font = '600 14px "Plus Jakarta Sans"';
+        ctx.fillText('NETMIRROR LIVE STREAM • 4K ULTRA HD', 40, canvas.height - 40);
+
+        canvasAnimId = requestAnimationFrame(render);
+      }
+
+      if (canvasAnimId) cancelAnimationFrame(canvasAnimId);
+      render();
+    }
+
+    // Live search filter
+    document.getElementById('search-input').addEventListener('input', (e) => {
+      const q = e.target.value.toLowerCase().trim();
+      document.querySelectorAll('.card').forEach((card) => {
+        const title = card.querySelector('.card-title')?.textContent.toLowerCase() || '';
+        const sub = card.querySelector('.card-sub')?.textContent.toLowerCase() || '';
+        if (!q || title.includes(q) || sub.includes(q)) {
+          card.style.display = 'flex';
+        } else {
+          card.style.display = 'none';
+        }
+      });
+    });
+  </script>
+</body>
+</html>
