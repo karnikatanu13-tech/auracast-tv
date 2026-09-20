@@ -892,4 +892,70 @@ h1 span { color: var(--lime); }
   to { opacity: 1; transform: translate(-50%, 0); }
 }
 
+/* Elevated Player Bar (clear above YouTube native 48px controls) */
+.yt-tv-player-bar-elevated {
+  position: absolute;
+  bottom: 88px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(12, 12, 12, 0.88);
+  padding: 10px 22px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 16px 45px rgba(0, 0, 0, 0.85);
+  transition: opacity 280ms ease, transform 280ms ease;
+  max-width: 95vw;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+/* Popover Menu for Speed & Quality Selectors */
+.yt-tv-popover-menu {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(20, 20, 20, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 12px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.95);
+  z-index: 35;
+  min-width: 140px;
+  backdrop-filter: blur(20px);
+}
+.yt-tv-popover-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 14px;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 11px;
+  font-weight: 500;
+  border-radius: 7px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 150ms ease, color 150ms ease;
+}
+.yt-tv-popover-item:hover, .yt-tv-popover-item.is-selected {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+.yt-tv-popover-item.is-selected {
+  color: #ff3b47;
+  font-weight: 600;
+}
+
+
 
