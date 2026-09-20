@@ -48,3 +48,40 @@ export function enforceFullscreen() {
     if (!document.hidden) tryEnter();
   });
 }
+
+/**
+ * One-tap way back to fullscreen, for pages reached via full reload
+ * (cross-app jumps always exit fullscreen — browsers require a gesture
+ * to re-enter). The button only shows while windowed; it hides itself
+ * in fullscreen so TV UIs stay clean.
+ */
+export function mountFullscreenButton() {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
+  if (document.getElementById('aura-fs-btn')) return;
+
+  const btn = document.createElement('button');
+  btn.id = 'aura-fs-btn';
+  btn.type = 'button';
+  btn.setAttribute('aria-label', 'Enter fullscreen');
+  btn.textContent = '⛶';
+  btn.style.cssText = [
+    'position:fixed', 'right:18px', 'bottom:18px', 'z-index:99999',
+    'width:52px', 'height:52px', 'border-radius:50%',
+    'border:1px solid rgba(255,255,255,.25)',
+    'background:rgba(0,0,0,.55)', 'color:#fff', 'font-size:22px',
+    'cursor:pointer', 'display:none'
+  ].join(';');
+
+  const sync = () => {
+    btn.style.display = document.fullscreenElement ? 'none' : 'block';
+  };
+
+  btn.addEventListener('click', () => {
+    enforceFullscreen();
+    window.setTimeout(sync, 300);
+  });
+  document.addEventListener('fullscreenchange', sync);
+  document.addEventListener('DOMContentLoaded', sync, { once: true });
+  (document.body || document.documentElement).appendChild(btn);
+  sync();
+}

@@ -1,5 +1,6 @@
 import { Bell, ChevronLeft, ChevronRight, CircleUserRound, Clock3, Home, Play, Plus, Search, Settings, Tv, UserRound, Wifi } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { navigate } from "../lib/navigate";
 
 const images = [
   "/manus-storage/aravind-sreekumar-nair-PrDG8d9_C_c-unsplash_f4a84302.jpg",
@@ -157,11 +158,12 @@ export default function TVHome() {
   }, []);
 
   // Jump to YouTube and resume exactly where history left off.
+  // SPA navigation (no reload) so fullscreen survives the move.
   const resumeOnYouTube = (record: YtHistoryRecord) => {
     try {
       localStorage.setItem("aura_yt_resume_request", JSON.stringify({ id: record.id }));
     } catch {}
-    window.location.assign("/youtube");
+    navigate("/youtube");
   };
 
   return (
