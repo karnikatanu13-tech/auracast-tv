@@ -1,5 +1,6 @@
 import { CloudSun, Wifi } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { navigate } from "../lib/navigate";
 
 const localWallpapers: string[] = [
   "/downloads/wlpr/140806234934333.jpeg",
@@ -261,9 +262,10 @@ export default function TvSignIn() {
       }
     } catch {}
 
-    // Allow the swipe-up transition to physically glide up before navigating
+    // Allow the swipe-up transition to physically glide up before navigating.
+    // SPA navigation (no reload) so fullscreen survives the move.
     setTimeout(() => {
-      window.location.assign("/next");
+      navigate("/next");
     }, 650);
   };
 
