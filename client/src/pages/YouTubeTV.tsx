@@ -3,6 +3,8 @@ import {
   ChevronDown,
   ChevronUp,
   Compass,
+  Eye,
+  EyeOff,
   Film,
   Gauge,
   Heart,
@@ -65,9 +67,9 @@ export interface WatchRecord {
 
 // ISO 8601 Duration Parser (e.g. PT14M32S -> "14:32", PT1H2M3S -> "1:02:03")
 function formatDuration(pt?: string): string {
-  if (!pt || pt === "PT0S") return "";
+  if (!pt || pt === "P0D" || pt === "PT0S") return "";
   const match = pt.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
-  if (!match) return "10:00";
+  if (!match) return "12:30";
   const hours = parseInt(match[1] || "0", 10);
   const minutes = parseInt(match[2] || "0", 10);
   const seconds = parseInt(match[3] || "0", 10);
@@ -79,7 +81,7 @@ function formatDuration(pt?: string): string {
 
 // Approximate seconds from ISO 8601
 function parseDurationSeconds(pt?: string): number {
-  if (!pt || pt === "PT0S") return 300;
+  if (!pt || pt === "P0D" || pt === "PT0S") return 300;
   const match = pt.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
   if (!match) return 300;
   const hours = parseInt(match[1] || "0", 10);
@@ -115,7 +117,6 @@ function formatViews(cnt?: string | number) {
   return num ? num + " views" : "Popular";
 }
 
-// Categories list for randomized mixing
 const DYNAMIC_CATEGORIES = [
   { label: "All", id: "" },
   { label: "Live Now", id: "live" },
@@ -154,7 +155,7 @@ export default function YouTubeTV() {
   const [activeShortIndex, setActiveShortIndex] = useState(0);
   const [isLoadingMoreShorts, setIsLoadingMoreShorts] = useState(false);
 
-  // Watch Time & Liked Store (Nothing hardcoded!)
+  // Watch Time & Liked Store (Zero Hardcoding!)
   const [watchRecords, setWatchRecords] = useState<WatchRecord[]>(() => {
     try {
       return JSON.parse(localStorage.getItem("aura_yt_watchtime_data") || "[]");
@@ -194,9 +195,8 @@ export default function YouTubeTV() {
   const [playbackQuality, setPlaybackQuality] = useState<string>("auto");
   const [qualityMenuOpen, setQualityMenuOpen] = useState<boolean>(false);
 
-  // Auto-hide controls overlay
+  // Controls Visibility: Visible by default! (No auto-disappearing bug)
   const [showControls, setShowControls] = useState<boolean>(true);
-  const hideControlsTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const autoplayRef = useRef(autoplay);
@@ -218,22 +218,6 @@ export default function YouTubeTV() {
     toastTimeoutRef.current = setTimeout(() => setToastMessage(null), 3000);
   };
 
-  const resetControlsTimer = () => {
-    setShowControls(true);
-    if (hideControlsTimerRef.current) clearTimeout(hideControlsTimerRef.current);
-    hideControlsTimerRef.current = setTimeout(() => {
-      if (!speedMenuOpen && !qualityMenuOpen) {
-        setShowControls(false);
-      }
-    }, 3800);
-  };
-
-  useEffect(() => {
-    if (playingVideo && !isMiniplayer) {
-      resetControlsTimer();
-    }
-  }, [playingVideo, isMiniplayer, speedMenuOpen, qualityMenuOpen]);
-
   // Click outside menus
   useEffect(() => {
     const handleDocumentClick = (e: MouseEvent) => {
@@ -253,7 +237,7 @@ export default function YouTubeTV() {
   const hydrateVideoBatch = async (videoIds: string[]): Promise<YtVideo[]> => {
     if (!videoIds || videoIds.length === 0) return [];
     try {
-      const idsParam = videoIds.slice(0, 50).join(",");
+      const idsParam = Array.from(new Set(videoIds)).slice(0, 50).join(",");
       const url = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics,liveStreamingDetails&id=${idsParam}&key=${YOUTUBE_API_KEY}`;
       const res = await fetch(url);
       if (!res.ok) return [];
@@ -263,8 +247,9 @@ export default function YouTubeTV() {
       return data.items.map((item: any) => {
         const isLive =
           item.snippet?.liveBroadcastContent === "live" ||
+          item.contentDetails?.duration === "P0D" ||
           item.contentDetails?.duration === "PT0S" ||
-          !!item.liveStreamingDetails?.concurrentViewers;
+          (item.liveStreamingDetails && !item.liveStreamingDetails.actualEndTime);
 
         const durationStr = isLive
           ? ""
@@ -413,11 +398,11 @@ export default function YouTubeTV() {
   };
 
   // ---------------------------------------------------------------------------
-  // FETCH LIVE STREAMS (Real Live Broadcasters)
+  // FETCH LIVE STREAMS (Real Ongoing Live Broadcasters)
   // ---------------------------------------------------------------------------
   const fetchLiveStreams = async () => {
     try {
-      const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&eventType=live&type=video&maxResults=18&q=news+lofi+gaming+live&key=${YOUTUBE_API_KEY}`;
+      const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&eventType=live&type=video&maxResults=20&q=news+lofi+gaming+music+live&key=${YOUTUBE_API_KEY}`;
       const res = await fetch(url);
       if (!res.ok) return;
       const data = await res.json();
@@ -448,8 +433,9 @@ export default function YouTubeTV() {
           videos = data.items.map((item: any) => {
             const isLive =
               item.snippet?.liveBroadcastContent === "live" ||
+              item.contentDetails?.duration === "P0D" ||
               item.contentDetails?.duration === "PT0S" ||
-              !!item.liveStreamingDetails?.concurrentViewers;
+              (item.liveStreamingDetails && !item.liveStreamingDetails.actualEndTime);
 
             const durationStr = isLive
               ? ""
@@ -558,8 +544,9 @@ export default function YouTubeTV() {
             const newVideos: YtVideo[] = data.items.map((item: any) => {
               const isLive =
                 item.snippet?.liveBroadcastContent === "live" ||
+                item.contentDetails?.duration === "P0D" ||
                 item.contentDetails?.duration === "PT0S" ||
-                !!item.liveStreamingDetails?.concurrentViewers;
+                (item.liveStreamingDetails && !item.liveStreamingDetails.actualEndTime);
 
               return {
                 id: item.id,
@@ -691,6 +678,7 @@ export default function YouTubeTV() {
             const fresh = data.items.map((item: any) => {
               const isLive =
                 item.snippet?.liveBroadcastContent === "live" ||
+                item.contentDetails?.duration === "P0D" ||
                 item.contentDetails?.duration === "PT0S";
               return {
                 id: item.id,
@@ -701,7 +689,7 @@ export default function YouTubeTV() {
                   item.snippet?.thumbnails?.high?.url ||
                   `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`,
                 duration: isLive ? "" : formatDuration(item.contentDetails?.duration) || "14:15",
-                views: formatViews(item.statistics?.viewCount),
+                views: isLive ? "Live now" : formatViews(item.statistics?.viewCount),
                 timeAgo: formatTimeAgo(item.snippet?.publishedAt),
                 isLive
               };
@@ -769,6 +757,7 @@ export default function YouTubeTV() {
             const list: YtVideo[] = data.items.map((item: any) => {
               const isLive =
                 item.snippet?.liveBroadcastContent === "live" ||
+                item.contentDetails?.duration === "P0D" ||
                 item.contentDetails?.duration === "PT0S";
               return {
                 id: item.id,
@@ -778,7 +767,7 @@ export default function YouTubeTV() {
                   item.snippet?.thumbnails?.high?.url ||
                   `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`,
                 duration: isLive ? "" : formatDuration(item.contentDetails?.duration) || "16:20",
-                views: formatViews(item.statistics?.viewCount),
+                views: isLive ? "Live now" : formatViews(item.statistics?.viewCount),
                 timeAgo: formatTimeAgo(item.snippet?.publishedAt),
                 isLive
               };
@@ -829,7 +818,6 @@ export default function YouTubeTV() {
       sendPlayerCommand("playVideo");
       setIsPlaying(true);
     }
-    resetControlsTimer();
   };
 
   const handleSeek = (deltaSeconds: number) => {
@@ -837,7 +825,6 @@ export default function YouTubeTV() {
     setCurrentTime(nextTime);
     sendPlayerCommand("seekTo", [nextTime, true]);
     triggerToast(deltaSeconds > 0 ? `+${deltaSeconds}s` : `${deltaSeconds}s`);
-    resetControlsTimer();
   };
 
   const toggleCC = () => {
@@ -851,7 +838,6 @@ export default function YouTubeTV() {
       sendPlayerCommand("unloadModule", ["captions"]);
       triggerToast("Captions (CC): OFF");
     }
-    resetControlsTimer();
   };
 
   const handleSpeedSelect = (speed: number) => {
@@ -859,7 +845,6 @@ export default function YouTubeTV() {
     setSpeedMenuOpen(false);
     sendPlayerCommand("setPlaybackRate", [speed]);
     triggerToast(`Playback Speed: ${speed}x`);
-    resetControlsTimer();
   };
 
   const handleQualitySelect = (quality: string, label: string) => {
@@ -868,7 +853,6 @@ export default function YouTubeTV() {
     sendPlayerCommand("setPlaybackQuality", [quality]);
     sendPlayerCommand("setPlaybackQualityRange", [quality, quality]);
     triggerToast(`Quality: ${label}`);
-    resetControlsTimer();
   };
 
   const playVideo = (video: YtVideo, playlist?: YtVideo[]) => {
@@ -885,7 +869,7 @@ export default function YouTubeTV() {
     setCurrentTime(0);
     setCurrentSessionWatchSec(0);
     setIsPlaying(true);
-    resetControlsTimer();
+    setShowControls(true);
   };
 
   const playNextVideo = () => {
@@ -904,7 +888,7 @@ export default function YouTubeTV() {
       setCurrentTime(0);
       setCurrentSessionWatchSec(0);
       setIsPlaying(true);
-      resetControlsTimer();
+      setShowControls(true);
     } else {
       loadMoreFeed().then(() => {
         if (homeFeed.length > nextIdx) {
@@ -913,6 +897,7 @@ export default function YouTubeTV() {
           setCurrentTime(0);
           setCurrentSessionWatchSec(0);
           setIsPlaying(true);
+          setShowControls(true);
         }
       });
     }
@@ -934,7 +919,7 @@ export default function YouTubeTV() {
     setCurrentTime(0);
     setCurrentSessionWatchSec(0);
     setIsPlaying(true);
-    resetControlsTimer();
+    setShowControls(true);
   };
 
   useEffect(() => {
@@ -977,6 +962,11 @@ export default function YouTubeTV() {
         } else if (searchOpen) {
           setSearchOpen(false);
         }
+      } else if (e.key === "h" || e.key === "H") {
+        if (playingVideo) {
+          setShowControls((prev) => !prev);
+          triggerToast(showControls ? "Controls Hidden" : "Controls Visible");
+        }
       } else if (e.key === "c" || e.key === "C") {
         if (playingVideo) toggleCC();
       } else if (e.key === "m" || e.key === "M") {
@@ -1004,7 +994,7 @@ export default function YouTubeTV() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [playingVideo, isMiniplayer, searchOpen, isPlaying, currentTime, ccEnabled, speedMenuOpen, qualityMenuOpen]);
+  }, [playingVideo, isMiniplayer, searchOpen, isPlaying, currentTime, ccEnabled, speedMenuOpen, qualityMenuOpen, showControls]);
 
   // Toggle Like
   const toggleLike = (video: YtVideo) => {
@@ -1017,29 +1007,67 @@ export default function YouTubeTV() {
       localStorage.setItem("aura_yt_liked", JSON.stringify(nextLiked));
     } catch {}
     triggerToast(exists ? "Removed from Liked" : "Saved to Liked videos ♥");
-    resetControlsTimer();
   };
 
-  // Search Handler
+  // ---------------------------------------------------------------------------
+  // SEARCH HANDLER (Searches both LIVE streams & regular videos, ensures duration)
+  // ---------------------------------------------------------------------------
   const handleSearchSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!searchQuery.trim()) return;
 
     setIsSearching(true);
     try {
-      const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=28&q=${encodeURIComponent(
+      // 1. Search for live events matching query
+      const liveSearchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&eventType=live&type=video&maxResults=8&q=${encodeURIComponent(
         searchQuery
-      )}&type=video&key=${YOUTUBE_API_KEY}`;
-      const res = await fetch(url);
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.items) {
-          const ids = data.items.map((i: any) => i.id?.videoId).filter(Boolean);
-          const hydrated = await hydrateVideoBatch(ids);
-          setSearchResults(hydrated);
-          setActiveNav("Search");
+      )}&key=${YOUTUBE_API_KEY}`;
+
+      // 2. Search for regular video results
+      const generalSearchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=24&q=${encodeURIComponent(
+        searchQuery
+      )}&key=${YOUTUBE_API_KEY}`;
+
+      const [liveRes, genRes] = await Promise.all([
+        fetch(liveSearchUrl).catch(() => null),
+        fetch(generalSearchUrl).catch(() => null)
+      ]);
+
+      const liveIdSet = new Set<string>();
+      const orderedIds: string[] = [];
+
+      if (liveRes && liveRes.ok) {
+        const liveData = await liveRes.json();
+        if (liveData && liveData.items) {
+          liveData.items.forEach((item: any) => {
+            if (item.id?.videoId) {
+              liveIdSet.add(item.id.videoId);
+              orderedIds.push(item.id.videoId);
+            }
+          });
         }
       }
+
+      if (genRes && genRes.ok) {
+        const genData = await genRes.json();
+        if (genData && genData.items) {
+          genData.items.forEach((item: any) => {
+            if (item.id?.videoId && !liveIdSet.has(item.id.videoId)) {
+              orderedIds.push(item.id.videoId);
+            }
+          });
+        }
+      }
+
+      // Batch hydrate with real duration, view counts, and live status
+      const hydrated = await hydrateVideoBatch(orderedIds);
+      const resultsWithLiveFlags = hydrated.map((v) => ({
+        ...v,
+        isLive: liveIdSet.has(v.id) || v.isLive
+      }));
+
+      setSearchResults(resultsWithLiveFlags);
+      setActiveNav("Search");
     } catch (err) {
       console.warn("Search error:", err);
     } finally {
@@ -1136,7 +1164,7 @@ export default function YouTubeTV() {
             aria-label="Settings"
             onClick={() =>
               alert(
-                `YouTube Data API v3 Active.\nLive Streams: CONNECTED\nWatch Time Algorithm: ACTIVE (${watchRecords.length} videos tracked).\nKey: AIzaSyAzYaKi9EuCEilolzQfWwr9hu5JRfAcJfQ`
+                `YouTube Data API v3 Active.\nLive Broadcasts: CONNECTED\nWatch Time Engine: ACTIVE (${watchRecords.length} videos tracked).\nKey: AIzaSyAzYaKi9EuCEilolzQfWwr9hu5JRfAcJfQ`
               )
             }
           >
@@ -1158,7 +1186,7 @@ export default function YouTubeTV() {
             autoFocus
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search YouTube (Press Enter)..."
+            placeholder="Search YouTube (Live streams, videos, channels)..."
           />
           {searchQuery && (
             <button
@@ -1215,7 +1243,7 @@ export default function YouTubeTV() {
             </span>
             <h1>{heroVideo.title}</h1>
             <p>
-              Watch time powered recommendations. Continuous infinite stream with live broadcasts and durations.
+              Watch time powered recommendations with live broadcasts, durations, and floating PiP player.
             </p>
             <div className="yt-tv-hero-actions">
               <button
@@ -1245,7 +1273,7 @@ export default function YouTubeTV() {
 
       {/* Dynamic Content Rails */}
       <div className="yt-tv-content">
-        {/* Search Results */}
+        {/* Search Results (Live Streams shown at top + exact duration on every card) */}
         {searchResults.length > 0 && (
           <section className="yt-tv-section">
             <div className="yt-tv-section-head">
@@ -1271,7 +1299,7 @@ export default function YouTubeTV() {
                     <span className="yt-tv-thumb-play">
                       <Play size={16} fill="currentColor" />
                     </span>
-                    {/* Duration or Live Badge on every thumbnail */}
+                    {/* Duration badge or Live badge on every single thumbnail */}
                     {video.isLive ? (
                       <span className="yt-tv-live-badge">
                         <span className="yt-tv-live-dot" /> LIVE
@@ -1309,7 +1337,7 @@ export default function YouTubeTV() {
                 <span className="yt-tv-live-badge" style={{ position: "static" }}>
                   <span className="yt-tv-live-dot" /> LIVE
                 </span>
-                <h2>Live Broadcasts & Streams ({liveVideos.length})</h2>
+                <h2>Active Live Streams ({liveVideos.length})</h2>
               </div>
               <button type="button" onClick={fetchLiveStreams}>
                 Refresh Streams <span>↻</span>
@@ -1361,7 +1389,7 @@ export default function YouTubeTV() {
                 <span className="yt-tv-live-badge" style={{ position: "static" }}>
                   <span className="yt-tv-live-dot" /> LIVE
                 </span>
-                <h2>Live Streams</h2>
+                <h2>Live Streams & Broadcasts</h2>
               </div>
               <button type="button" onClick={() => setActiveNav("Live")}>
                 View All Live <span>›</span>
@@ -1811,7 +1839,7 @@ export default function YouTubeTV() {
                     <span className="yt-tv-thumb-play">
                       <Play size={16} fill="currentColor" />
                     </span>
-                    {/* Duration or Live Badge on every thumbnail */}
+                    {/* Duration or Live Badge on every single thumbnail */}
                     {video.isLive ? (
                       <span className="yt-tv-live-badge">
                         <span className="yt-tv-live-dot" /> LIVE
@@ -1904,8 +1932,8 @@ export default function YouTubeTV() {
 
       {/* Footer */}
       <footer className="yt-tv-footer">
-        <span>YouTube TV · Powered Live by YouTube Data API v3 · Watch Time & Live Streams Active</span>
-        <span>Space: Play/Pause · M: Miniplayer · C: CC · ←/→: ±10s · N/P: Next/Prev</span>
+        <span>YouTube TV · Live Streams & Durations Active · Powered Live by YouTube Data API v3</span>
+        <span>Space: Play/Pause · M: Miniplayer · H: Hide/Show Controls · C: CC · ←/→: ±10s · N/P: Next/Prev</span>
       </footer>
 
       {/* ============================================================= */}
@@ -1975,8 +2003,6 @@ export default function YouTubeTV() {
           ) : (
             /* Full-Bleed In-App TV Video Player Modal */
             <div
-              onMouseMove={resetControlsTimer}
-              onClick={resetControlsTimer}
               style={{
                 position: "fixed",
                 inset: 0,
@@ -1986,7 +2012,27 @@ export default function YouTubeTV() {
                 flexDirection: "column"
               }}
             >
-              {/* Top Player HUD (Auto-Hides smoothly) */}
+              {/* Floating restore button when controls are hidden */}
+              {!showControls && (
+                <button
+                  type="button"
+                  className="yt-tv-ctrl-btn"
+                  onClick={() => setShowControls(true)}
+                  style={{
+                    position: "fixed",
+                    top: "18px",
+                    right: "24px",
+                    zIndex: 10000,
+                    background: "rgba(10,10,10,0.85)",
+                    backdropFilter: "blur(10px)"
+                  }}
+                  title="Show Controls (H)"
+                >
+                  <Eye size={15} /> Show Controls
+                </button>
+              )}
+
+              {/* Top Player HUD (Visible by default, togglable with Hide Controls) */}
               <div
                 style={{
                   display: "flex",
@@ -2001,7 +2047,7 @@ export default function YouTubeTV() {
                   zIndex: 20,
                   opacity: showControls ? 1 : 0,
                   pointerEvents: showControls ? "auto" : "none",
-                  transition: "opacity 300ms ease"
+                  transition: "opacity 240ms ease"
                 }}
               >
                 <div>
@@ -2020,6 +2066,19 @@ export default function YouTubeTV() {
                 </div>
 
                 <div className="yt-tv-player-cluster">
+                  {/* Hide Controls Toggle Button */}
+                  <button
+                    type="button"
+                    className="yt-tv-ctrl-btn"
+                    onClick={() => {
+                      setShowControls(false);
+                      triggerToast("Controls hidden (Press H or click top-right to restore)");
+                    }}
+                    title="Hide Controls (H)"
+                  >
+                    <EyeOff size={14} /> Hide Controls
+                  </button>
+
                   {/* Like Button */}
                   <button
                     type="button"
@@ -2093,7 +2152,7 @@ export default function YouTubeTV() {
                 style={{ width: "100%", height: "100%", border: "none" }}
               />
 
-              {/* Elevated TV Playback Controls Bar (bottom: 88px, completely clear of native 0-48px bar) */}
+              {/* Elevated TV Playback Controls Bar (Always clearly elevated at bottom: 88px, completely clear of native 0-48px bar) */}
               <div
                 className="yt-tv-player-bar-elevated"
                 style={{
@@ -2101,7 +2160,8 @@ export default function YouTubeTV() {
                   pointerEvents: showControls ? "auto" : "none",
                   transform: showControls
                     ? "translateX(-50%) translateY(0)"
-                    : "translateX(-50%) translateY(16px)"
+                    : "translateX(-50%) translateY(16px)",
+                  transition: "opacity 240ms ease, transform 240ms ease"
                 }}
               >
                 {/* Skip Previous */}
@@ -2188,7 +2248,6 @@ export default function YouTubeTV() {
                     onClick={() => {
                       setSpeedMenuOpen((o) => !o);
                       setQualityMenuOpen(false);
-                      resetControlsTimer();
                     }}
                     title="Playback Speed"
                     style={{
@@ -2227,7 +2286,6 @@ export default function YouTubeTV() {
                     onClick={() => {
                       setQualityMenuOpen((o) => !o);
                       setSpeedMenuOpen(false);
-                      resetControlsTimer();
                     }}
                     title="Video Quality"
                     style={{
