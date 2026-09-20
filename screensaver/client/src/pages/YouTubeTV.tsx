@@ -1,9 +1,12 @@
 import {
+  Check,
   ChevronDown,
   ChevronUp,
   Clock3,
   Compass,
   Film,
+  Gauge,
+  Heart,
   History,
   Home,
   Library,
@@ -22,7 +25,9 @@ import {
   Settings,
   SkipBack,
   SkipForward,
+  Sliders,
   Sparkles,
+  Subtitles,
   ThumbsUp,
   UserCircle,
   Wifi,
@@ -104,6 +109,17 @@ export default function YouTubeTV() {
   const [autoplay, setAutoplay] = useState<boolean>(true);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+  // CC, Speed, Quality State
+  const [ccEnabled, setCcEnabled] = useState<boolean>(false);
+  const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
+  const [speedMenuOpen, setSpeedMenuOpen] = useState<boolean>(false);
+  const [playbackQuality, setPlaybackQuality] = useState<string>("auto");
+  const [qualityMenuOpen, setQualityMenuOpen] = useState<boolean>(false);
+
+  // Auto-hide controls overlay
+  const [showControls, setShowControls] = useState<boolean>(true);
+  const hideControlsTimerRef = useRef<NodeJS.Timeout | null>(null);
+
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const autoplayRef = useRef(autoplay);
   autoplayRef.current = autoplay;
@@ -134,9 +150,39 @@ export default function YouTubeTV() {
     return num ? num + " views" : "Popular";
   };
 
+  // Auto-hide controls timer handler
+  const resetControlsTimer = () => {
+    setShowControls(true);
+    if (hideControlsTimerRef.current) clearTimeout(hideControlsTimerRef.current);
+    hideControlsTimerRef.current = setTimeout(() => {
+      // Keep controls visible if a submenu is open
+      if (!speedMenuOpen && !qualityMenuOpen) {
+        setShowControls(false);
+      }
+    }, 4000);
+  };
+
+  useEffect(() => {
+    if (playingVideo && !isMiniplayer) {
+      resetControlsTimer();
+    }
+  }, [playingVideo, isMiniplayer, speedMenuOpen, qualityMenuOpen]);
+
+  // Click outside listener for menus
+  useEffect(() => {
+    const handleDocumentClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement;
+      if (!target.closest(".yt-tv-popover-menu") && !target.closest(".yt-tv-menu-trigger")) {
+        setSpeedMenuOpen(false);
+        setQualityMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleDocumentClick);
+    return () => document.removeEventListener("mousedown", handleDocumentClick);
+  }, []);
+
   // ---------------------------------------------------------------------------
   // YouTube AI Recommendation Engine
-  // Learns from user's watch history and liked videos to calculate topic affinity
   // ---------------------------------------------------------------------------
   const runAiRecommendationEngine = async (history: YtVideo[], liked: YtVideo[]) => {
     setIsAiLoading(true);
@@ -182,7 +228,6 @@ export default function YouTubeTV() {
       if (sortedTerms.length >= 2) {
         topics = sortedTerms.slice(0, 3);
       } else {
-        // High-affinity default AI topics
         topics = ["Deep Space Science", "Lo-Fi Beats Coding", "4K Ambient Nature"];
       }
       setAiTopTopics(topics);
@@ -435,6 +480,7 @@ export default function YouTubeTV() {
       sendPlayerCommand("playVideo");
       setIsPlaying(true);
     }
+    resetControlsTimer();
   };
 
   const handleSeek = (deltaSeconds: number) => {
@@ -442,6 +488,41 @@ export default function YouTubeTV() {
     setCurrentTime(nextTime);
     sendPlayerCommand("seekTo", [nextTime, true]);
     triggerToast(deltaSeconds > 0 ? `+${deltaSeconds}s` : `${deltaSeconds}s`);
+    resetControlsTimer();
+  };
+
+  // Toggle CC (Closed Captions)
+  const toggleCC = () => {
+    const next = !ccEnabled;
+    setCcEnabled(next);
+    if (next) {
+      sendPlayerCommand("loadModule", ["captions"]);
+      sendPlayerCommand("setOption", ["captions", "track", { languageCode: "en" }]);
+      triggerToast("Captions (CC): ON");
+    } else {
+      sendPlayerCommand("unloadModule", ["captions"]);
+      triggerToast("Captions (CC): OFF");
+    }
+    resetControlsTimer();
+  };
+
+  // Playback Speed Handler
+  const handleSpeedSelect = (speed: number) => {
+    setPlaybackSpeed(speed);
+    setSpeedMenuOpen(false);
+    sendPlayerCommand("setPlaybackRate", [speed]);
+    triggerToast(`Playback Speed: ${speed}x`);
+    resetControlsTimer();
+  };
+
+  // Playback Quality Handler
+  const handleQualitySelect = (quality: string, label: string) => {
+    setPlaybackQuality(quality);
+    setQualityMenuOpen(false);
+    sendPlayerCommand("setPlaybackQuality", [quality]);
+    sendPlayerCommand("setPlaybackQualityRange", [quality, quality]);
+    triggerToast(`Quality: ${label}`);
+    resetControlsTimer();
   };
 
   const playVideo = (video: YtVideo, playlist?: YtVideo[]) => {
@@ -453,6 +534,7 @@ export default function YouTubeTV() {
     setPlayingIndex(idx >= 0 ? idx : 0);
     setCurrentTime(0);
     setIsPlaying(true);
+    resetControlsTimer();
 
     // Add to Watch History & update AI profile
     const nextHistory = [video, ...historyVideos.filter((v) => v.id !== video.id)].slice(0, 40);
@@ -476,6 +558,7 @@ export default function YouTubeTV() {
       setPlayingVideo(list[nextIdx]);
       setCurrentTime(0);
       setIsPlaying(true);
+      resetControlsTimer();
 
       // If near end of playlist, fetch next 20 videos
       if (nextIdx >= list.length - 3 && recommendedNextPageToken) {
@@ -488,6 +571,7 @@ export default function YouTubeTV() {
           setPlayingVideo(newItems[0]);
           setCurrentTime(0);
           setIsPlaying(true);
+          resetControlsTimer();
         }
       });
     } else {
@@ -496,6 +580,7 @@ export default function YouTubeTV() {
       setPlayingVideo(list[0]);
       setCurrentTime(0);
       setIsPlaying(true);
+      resetControlsTimer();
     }
   };
 
@@ -514,6 +599,7 @@ export default function YouTubeTV() {
     setPlayingVideo(list[prevIdx]);
     setCurrentTime(0);
     setIsPlaying(true);
+    resetControlsTimer();
   };
 
   // Autoplay and message listener from YouTube Embed
@@ -558,13 +644,18 @@ export default function YouTubeTV() {
       if (e.target instanceof HTMLInputElement) return;
 
       if (e.key === "Escape") {
-        if (isMiniplayer) {
+        if (speedMenuOpen || qualityMenuOpen) {
+          setSpeedMenuOpen(false);
+          setQualityMenuOpen(false);
+        } else if (isMiniplayer) {
           setIsMiniplayer(false);
         } else if (playingVideo) {
           setPlayingVideo(null);
         } else if (searchOpen) {
           setSearchOpen(false);
         }
+      } else if (e.key === "c" || e.key === "C") {
+        if (playingVideo) toggleCC();
       } else if (e.key === "m" || e.key === "M") {
         if (playingVideo) {
           setIsMiniplayer((prev) => !prev);
@@ -590,7 +681,7 @@ export default function YouTubeTV() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [playingVideo, isMiniplayer, searchOpen, isPlaying, currentTime]);
+  }, [playingVideo, isMiniplayer, searchOpen, isPlaying, currentTime, ccEnabled, speedMenuOpen, qualityMenuOpen]);
 
   // Toggle Like / Bookmark
   const toggleLike = (video: YtVideo) => {
@@ -604,6 +695,7 @@ export default function YouTubeTV() {
     } catch {}
     triggerToast(exists ? "Removed from Liked" : "Saved to Liked videos ♥");
     runAiRecommendationEngine(historyVideos, nextLiked);
+    resetControlsTimer();
   };
 
   // Search Handler
@@ -1009,7 +1101,7 @@ export default function YouTubeTV() {
                     className="yt-tv-ctrl-btn"
                     onClick={() => toggleLike(shortsVideos[activeShortIndex])}
                   >
-                    <ThumbsUp size={15} /> Like
+                    <Heart size={15} color="#ff3b47" fill={likedVideos.some(v => v.id === shortsVideos[activeShortIndex]?.id) ? "#ff3b47" : "none"} /> Like
                   </button>
                   <button
                     type="button"
@@ -1387,7 +1479,7 @@ export default function YouTubeTV() {
       {/* Footer */}
       <footer className="yt-tv-footer">
         <span>Signed in as pranav · YouTube Data API v3 Active</span>
-        <span>Shortcuts: Space (Play/Pause) · M (Miniplayer) · ←/→ (±10s) · N/P (Next/Prev)</span>
+        <span>Shortcuts: Space (Play/Pause) · M (Miniplayer) · C (CC) · ←/→ (±10s) · N/P (Next/Prev)</span>
       </footer>
 
       {/* ============================================================= */}
@@ -1396,7 +1488,7 @@ export default function YouTubeTV() {
       {playingVideo && (
         <>
           {isMiniplayer ? (
-            /* Floating Picture-in-Picture Miniplayer */
+            /* Floating Picture-in-Picture Miniplayer (Bottom-Right) */
             <div className="yt-tv-miniplayer">
               <div className="yt-tv-miniplayer-hud">
                 <div style={{ maxWidth: "200px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -1439,7 +1531,7 @@ export default function YouTubeTV() {
               </div>
               <iframe
                 ref={iframeRef}
-                src={`https://www.youtube-nocookie.com/embed/${playingVideo.id}?autoplay=1&enablejsapi=1&rel=0&modestbranding=1`}
+                src={`https://www.youtube-nocookie.com/embed/${playingVideo.id}?autoplay=1&enablejsapi=1&rel=0&modestbranding=1${ccEnabled ? "&cc_load_policy=1" : ""}`}
                 title={playingVideo.title}
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
                 allowFullScreen
@@ -1449,6 +1541,8 @@ export default function YouTubeTV() {
           ) : (
             /* Full-Bleed In-App TV Video Player Modal */
             <div
+              onMouseMove={resetControlsTimer}
+              onClick={resetControlsTimer}
               style={{
                 position: "fixed",
                 inset: 0,
@@ -1458,19 +1552,22 @@ export default function YouTubeTV() {
                 flexDirection: "column"
               }}
             >
-              {/* Top Player HUD */}
+              {/* Top Player HUD (Auto-Hides smoothly) */}
               <div
                 style={{
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "space-between",
                   padding: "18px 32px",
-                  background: "linear-gradient(180deg, rgba(0,0,0,0.85) 0%, transparent 100%)",
+                  background: "linear-gradient(180deg, rgba(0,0,0,0.9) 0%, transparent 100%)",
                   position: "absolute",
                   top: 0,
                   left: 0,
                   right: 0,
-                  zIndex: 10
+                  zIndex: 20,
+                  opacity: showControls ? 1 : 0,
+                  pointerEvents: showControls ? "auto" : "none",
+                  transition: "opacity 300ms ease"
                 }}
               >
                 <div>
@@ -1484,6 +1581,30 @@ export default function YouTubeTV() {
                 </div>
 
                 <div className="yt-tv-player-cluster">
+                  {/* Like Button in Top HUD */}
+                  <button
+                    type="button"
+                    className="yt-tv-ctrl-btn"
+                    onClick={() => toggleLike(playingVideo)}
+                    style={{
+                      background: likedVideos.some((v) => v.id === playingVideo.id)
+                        ? "rgba(255, 31, 45, 0.25)"
+                        : "rgba(255,255,255,0.15)",
+                      borderColor: likedVideos.some((v) => v.id === playingVideo.id)
+                        ? "#ff1f2d"
+                        : "rgba(255,255,255,0.2)",
+                      color: likedVideos.some((v) => v.id === playingVideo.id) ? "#ff3b47" : "#fff"
+                    }}
+                  >
+                    <Heart
+                      size={14}
+                      color="#ff3b47"
+                      fill={likedVideos.some((v) => v.id === playingVideo.id) ? "#ff3b47" : "none"}
+                    />
+                    {likedVideos.some((v) => v.id === playingVideo.id) ? "Liked" : "Like"}
+                  </button>
+
+                  {/* Autoplay Toggle */}
                   <button
                     type="button"
                     className="yt-tv-ctrl-btn"
@@ -1495,19 +1616,6 @@ export default function YouTubeTV() {
                     }}
                   >
                     Autoplay: {autoplay ? "ON" : "OFF"}
-                  </button>
-
-                  <button
-                    type="button"
-                    className="yt-tv-ctrl-btn"
-                    onClick={() => toggleLike(playingVideo)}
-                    style={{
-                      background: likedVideos.some((v) => v.id === playingVideo.id)
-                        ? "#ff1f2d"
-                        : "rgba(255,255,255,0.15)"
-                    }}
-                  >
-                    {likedVideos.some((v) => v.id === playingVideo.id) ? "♥ Liked" : "♡ Like"}
                   </button>
 
                   {/* Miniplayer Toggle Button */}
@@ -1533,33 +1641,25 @@ export default function YouTubeTV() {
                 </div>
               </div>
 
-              {/* YouTube Embed */}
+              {/* YouTube Embed (Native controls at bottom 0-48px are completely unobstructed!) */}
               <iframe
                 ref={iframeRef}
-                src={`https://www.youtube-nocookie.com/embed/${playingVideo.id}?autoplay=1&enablejsapi=1&rel=0&modestbranding=1`}
+                src={`https://www.youtube-nocookie.com/embed/${playingVideo.id}?autoplay=1&enablejsapi=1&rel=0&modestbranding=1${ccEnabled ? "&cc_load_policy=1" : ""}`}
                 title={playingVideo.title}
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
                 allowFullScreen
                 style={{ width: "100%", height: "100%", border: "none" }}
               />
 
-              {/* Bottom TV Playback Controls Cluster */}
+              {/* Elevated TV Playback Controls Bar (bottom: 88px, completely clear of native 0-48px bar) */}
               <div
+                className="yt-tv-player-bar-elevated"
                 style={{
-                  position: "absolute",
-                  bottom: 24,
-                  left: "50%",
-                  transform: "translateX(-50%)",
-                  zIndex: 10,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "14px",
-                  background: "rgba(10,10,10,0.85)",
-                  padding: "10px 22px",
-                  borderRadius: "999px",
-                  border: "1px solid rgba(255,255,255,0.2)",
-                  backdropFilter: "blur(12px)",
-                  boxShadow: "0 14px 40px rgba(0,0,0,0.8)"
+                  opacity: showControls ? 1 : 0,
+                  pointerEvents: showControls ? "auto" : "none",
+                  transform: showControls
+                    ? "translateX(-50%) translateY(0)"
+                    : "translateX(-50%) translateY(16px)"
                 }}
               >
                 {/* Skip Previous */}
@@ -1569,7 +1669,7 @@ export default function YouTubeTV() {
                   onClick={playPrevVideo}
                   title="Previous Video (P)"
                 >
-                  <SkipBack size={16} />
+                  <SkipBack size={15} />
                 </button>
 
                 {/* -10s Seek */}
@@ -1579,7 +1679,7 @@ export default function YouTubeTV() {
                   onClick={() => handleSeek(-10)}
                   title="Seek -10s"
                 >
-                  <RotateCcw size={15} /> -10s
+                  <RotateCcw size={14} /> -10s
                 </button>
 
                 {/* Play / Pause */}
@@ -1588,9 +1688,15 @@ export default function YouTubeTV() {
                   className="yt-tv-ctrl-btn primary"
                   onClick={handlePlayPause}
                   title="Play / Pause (Space)"
-                  style={{ width: "42px", height: "42px", borderRadius: "50%", justifyContent: "center", padding: 0 }}
+                  style={{
+                    width: "38px",
+                    height: "38px",
+                    borderRadius: "50%",
+                    justifyContent: "center",
+                    padding: 0
+                  }}
                 >
-                  {isPlaying ? <Pause size={18} /> : <Play size={18} />}
+                  {isPlaying ? <Pause size={17} /> : <Play size={17} />}
                 </button>
 
                 {/* +10s Seek */}
@@ -1600,7 +1706,7 @@ export default function YouTubeTV() {
                   onClick={() => handleSeek(10)}
                   title="Seek +10s"
                 >
-                  +10s <RotateCw size={15} />
+                  +10s <RotateCw size={14} />
                 </button>
 
                 {/* Skip Next */}
@@ -1610,7 +1716,136 @@ export default function YouTubeTV() {
                   onClick={playNextVideo}
                   title="Next Video (N)"
                 >
-                  <SkipForward size={16} />
+                  <SkipForward size={15} />
+                </button>
+
+                {/* Separator */}
+                <div style={{ width: "1px", height: "18px", background: "rgba(255,255,255,0.2)", margin: "0 4px" }} />
+
+                {/* CC (Closed Captions) Button */}
+                <button
+                  type="button"
+                  className="yt-tv-ctrl-btn"
+                  onClick={toggleCC}
+                  title="Toggle Closed Captions (C)"
+                  style={{
+                    background: ccEnabled ? "#ff1f2d" : "rgba(255,255,255,0.15)",
+                    borderColor: ccEnabled ? "#ff1f2d" : "rgba(255,255,255,0.2)",
+                    color: "#fff"
+                  }}
+                >
+                  <Subtitles size={14} />
+                  <span>CC: {ccEnabled ? "ON" : "OFF"}</span>
+                </button>
+
+                {/* Speed Button with Popover Selector */}
+                <div style={{ position: "relative" }}>
+                  <button
+                    type="button"
+                    className="yt-tv-ctrl-btn yt-tv-menu-trigger"
+                    onClick={() => {
+                      setSpeedMenuOpen((o) => !o);
+                      setQualityMenuOpen(false);
+                      resetControlsTimer();
+                    }}
+                    title="Playback Speed"
+                    style={{
+                      background: speedMenuOpen ? "rgba(255,255,255,0.3)" : "rgba(255,255,255,0.15)"
+                    }}
+                  >
+                    <Gauge size={14} />
+                    <span>{playbackSpeed === 1 ? "1x Speed" : `${playbackSpeed}x Speed`}</span>
+                  </button>
+
+                  {speedMenuOpen && (
+                    <div className="yt-tv-popover-menu">
+                      <div style={{ padding: "4px 8px 6px", fontSize: "10px", color: "rgba(255,255,255,0.5)", borderBottom: "1px solid rgba(255,255,255,0.1)", textTransform: "uppercase" }}>
+                        Playback Speed
+                      </div>
+                      {[0.5, 0.75, 1, 1.25, 1.5, 2].map((spd) => (
+                        <button
+                          key={spd}
+                          type="button"
+                          className={`yt-tv-popover-item ${playbackSpeed === spd ? "is-selected" : ""}`}
+                          onClick={() => handleSpeedSelect(spd)}
+                        >
+                          <span>{spd === 1 ? "1.0x (Normal)" : `${spd}x`}</span>
+                          {playbackSpeed === spd && <Check size={13} />}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Quality Button with Popover Selector */}
+                <div style={{ position: "relative" }}>
+                  <button
+                    type="button"
+                    className="yt-tv-ctrl-btn yt-tv-menu-trigger"
+                    onClick={() => {
+                      setQualityMenuOpen((o) => !o);
+                      setSpeedMenuOpen(false);
+                      resetControlsTimer();
+                    }}
+                    title="Video Quality"
+                    style={{
+                      background: qualityMenuOpen ? "rgba(255,255,255,0.3)" : "rgba(255,255,255,0.15)"
+                    }}
+                  >
+                    <Sliders size={14} />
+                    <span style={{ textTransform: "capitalize" }}>
+                      {playbackQuality === "auto" ? "Quality: Auto" : `${playbackQuality.replace("hd", "")}p`}
+                    </span>
+                  </button>
+
+                  {qualityMenuOpen && (
+                    <div className="yt-tv-popover-menu">
+                      <div style={{ padding: "4px 8px 6px", fontSize: "10px", color: "rgba(255,255,255,0.5)", borderBottom: "1px solid rgba(255,255,255,0.1)", textTransform: "uppercase" }}>
+                        Video Quality
+                      </div>
+                      {[
+                        { id: "auto", label: "Auto (Optimal)" },
+                        { id: "hd1080", label: "1080p FHD" },
+                        { id: "hd720", label: "720p HD" },
+                        { id: "large", label: "480p SD" },
+                        { id: "medium", label: "360p" }
+                      ].map((q) => (
+                        <button
+                          key={q.id}
+                          type="button"
+                          className={`yt-tv-popover-item ${playbackQuality === q.id ? "is-selected" : ""}`}
+                          onClick={() => handleQualitySelect(q.id, q.label)}
+                        >
+                          <span>{q.label}</span>
+                          {playbackQuality === q.id && <Check size={13} />}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Like Button in Main Cluster */}
+                <button
+                  type="button"
+                  className="yt-tv-ctrl-btn"
+                  onClick={() => toggleLike(playingVideo)}
+                  title="Like Video"
+                  style={{
+                    background: likedVideos.some((v) => v.id === playingVideo.id)
+                      ? "rgba(255, 31, 45, 0.25)"
+                      : "rgba(255,255,255,0.15)",
+                    borderColor: likedVideos.some((v) => v.id === playingVideo.id)
+                      ? "#ff1f2d"
+                      : "rgba(255,255,255,0.2)",
+                    color: likedVideos.some((v) => v.id === playingVideo.id) ? "#ff3b47" : "#fff"
+                  }}
+                >
+                  <Heart
+                    size={14}
+                    color="#ff3b47"
+                    fill={likedVideos.some((v) => v.id === playingVideo.id) ? "#ff3b47" : "none"}
+                  />
+                  <span>{likedVideos.some((v) => v.id === playingVideo.id) ? "Liked" : "Like"}</span>
                 </button>
               </div>
             </div>
