@@ -108,6 +108,45 @@ function saveYtConfig(config) {
   }
 }
 
+let liveStreamsCache = { timestamp: 0, data: [] };
+let podcastsCache = { timestamp: 0, data: [] };
+let natureCache = { timestamp: 0, data: [] };
+let shortsServerCache = { timestamp: 0, data: [] };
+
+async function resolveLiveVideoId(handle) {
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 4000);
+    const res = await fetch(`https://www.youtube.com/${handle}/live`, {
+      signal: controller.signal,
+      headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' }
+    });
+    clearTimeout(timeout);
+    const html = await res.text();
+    const match = html.match(/"videoId":"([a-zA-Z0-9_-]{11})"/);
+    return match ? match[1] : null;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveChannelVideoIds(handle, subPath = 'videos', maxCount = 5) {
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 4000);
+    const res = await fetch(`https://www.youtube.com/${handle}/${subPath}`, {
+      signal: controller.signal,
+      headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' }
+    });
+    clearTimeout(timeout);
+    const html = await res.text();
+    const matches = [...html.matchAll(/"videoId":"([a-zA-Z0-9_-]{11})"/g)].map(m => m[1]);
+    return [...new Set(matches)].slice(0, maxCount);
+  } catch {
+    return [];
+  }
+}
+
 function maskApiKey(key) {
   if (!key || key.length < 8) return '';
   return key.slice(0, 6) + '••••••••' + key.slice(-4);
@@ -218,6 +257,230 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ items: [], fallback: true, message: 'No API key provided. Using local catalog.' }));
       return;
+    }
+
+    if (pathname === '/api/yt/live-streams') {
+      const now = Date.now();
+      if (liveStreamsCache.data.length > 0 && now - liveStreamsCache.timestamp < 90000) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ items: liveStreamsCache.data }));
+        return;
+      }
+
+      const channels = [
+        { handle: '@AajTak', channelTitle: 'Aaj Tak', categoryTag: 'News' },
+        { handle: '@abpnews', channelTitle: 'ABP News', categoryTag: 'News' },
+        { handle: '@ndtvindia', channelTitle: 'NDTV India', categoryTag: 'News' },
+        { handle: '@indiatv', channelTitle: 'India TV', categoryTag: 'News' },
+        { handle: '@News24thinkfirst', channelTitle: 'News24', categoryTag: 'News' },
+        { handle: '@ZeeNews', channelTitle: 'Zee News', categoryTag: 'News' },
+        { handle: '@RepublicBharat', channelTitle: 'Republic Bharat', categoryTag: 'News' },
+        { handle: '@DDNews', channelTitle: 'DD News', categoryTag: 'News' },
+        { handle: '@TheLallantop', channelTitle: 'The Lallantop', categoryTag: 'Comedy' },
+        { handle: '@TheQuint', channelTitle: 'The Quint', categoryTag: 'Movies' }
+      ];
+
+      try {
+        const resolved = await Promise.allSettled(
+          channels.map(async (ch) => {
+            const videoId = await resolveLiveVideoId(ch.handle);
+            return videoId ? { ...ch, videoId } : null;
+          })
+        );
+
+        const valid = resolved
+          .filter(r => r.status === 'fulfilled' && r.value)
+          .map(r => r.value);
+
+        if (valid.length > 0) {
+          const ids = valid.map(v => v.videoId).join(',');
+          const ytRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics,liveStreamingDetails&id=${ids}&key=${activeKey}`);
+          if (ytRes.ok) {
+            const data = await ytRes.json();
+            if (data && data.items) {
+              const mapped = data.items.map(item => {
+                const matched = valid.find(v => v.videoId === item.id);
+                return {
+                  id: item.id,
+                  title: item.snippet?.title || 'Live Stream',
+                  channelTitle: item.snippet?.channelTitle || matched?.channelTitle || 'Live Channel',
+                  channelId: item.snippet?.channelId || '',
+                  thumbnail: item.snippet?.thumbnails?.high?.url || item.snippet?.thumbnails?.medium?.url || `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`,
+                  duration: '',
+                  isLive: true,
+                  categoryTag: matched?.categoryTag || 'News',
+                  views: `${item.liveStreamingDetails?.concurrentViewers ? Number(item.liveStreamingDetails.concurrentViewers).toLocaleString() : 'Live'} watching`
+                };
+              });
+              liveStreamsCache = { timestamp: now, data: mapped };
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ items: mapped }));
+              return;
+            }
+          }
+        }
+      } catch (e) {
+        console.warn('Live streams resolver error:', e);
+      }
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ items: liveStreamsCache.data }));
+      return;
+    }
+
+    if (pathname === '/api/yt/podcasts') {
+      const now = Date.now();
+      if (podcastsCache.data.length > 0 && now - podcastsCache.timestamp < 600000) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ items: podcastsCache.data }));
+        return;
+      }
+
+      const podcastFallbackIds = [
+        '0XStJayUrUY', 'WnYgRL456ps', 'gfCg5srOjN0', 'ZMg5MbaXmcw',
+        '_5rODK60oyA', '9j8yJLeBzDo', '4SB7jggQevw', 'axHhfyjkDPA',
+        'ytI2t4uh4LE', 'OkFz7ErQm1U', 'x63HCoDfAhQ', '46P1rL0rzPE'
+      ];
+
+      try {
+        const handles = ['@rajshamani', '@RanveerAllahbadia', '@Dostcast'];
+        const resolved = await Promise.allSettled(
+          handles.map(h => resolveChannelVideoIds(h, 'videos', 4))
+        );
+        const dynamicIds = resolved
+          .filter(r => r.status === 'fulfilled' && Array.isArray(r.value))
+          .flatMap(r => r.value);
+
+        const allIds = Array.from(new Set([...dynamicIds, ...podcastFallbackIds])).slice(0, 30);
+        const ytRes = await fetch(
+          `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&id=${allIds.join(',')}&key=${activeKey}`
+        );
+        if (ytRes.ok) {
+          const data = await ytRes.json();
+          if (data && data.items && data.items.length > 0) {
+            podcastsCache = { timestamp: now, data: data.items };
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ items: data.items }));
+            return;
+          }
+        }
+      } catch (err) {
+        console.warn('Podcasts resolver error:', err);
+      }
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ items: podcastsCache.data }));
+      return;
+    }
+
+    if (pathname === '/api/yt/nature') {
+      const now = Date.now();
+      if (natureCache.data.length > 0 && now - natureCache.timestamp < 1800000) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ items: natureCache.data }));
+        return;
+      }
+
+      const natureFallbackIds = [
+        'LXb3EKWsInQ', 'BHACKCNDMW8', 'N1-Jmq7BLFE', 'linlz7-Pnvw',
+        'K1QICrgxTjA', 'tO01J-M3g0U', '7PIji8OubXU', '3PZ65s2qLTE',
+        'L_LUpnjgPso', 'ysz5S6PUM-U', 'SuPG2fvyKAU', 'SUSs2Dg8noc',
+        'WsNdve-0mT8', '1YPKfS0zsPc', 'fPzadO3WXdk'
+      ];
+
+      try {
+        const resolved = await Promise.allSettled([
+          resolveChannelVideoIds('@BBCEarth', 'videos', 5)
+        ]);
+        const dynamicIds = resolved
+          .filter(r => r.status === 'fulfilled' && Array.isArray(r.value))
+          .flatMap(r => r.value);
+
+        const allIds = Array.from(new Set([...dynamicIds, ...natureFallbackIds])).slice(0, 30);
+        const ytRes = await fetch(
+          `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&id=${allIds.join(',')}&key=${activeKey}`
+        );
+        if (ytRes.ok) {
+          const data = await ytRes.json();
+          if (data && data.items && data.items.length > 0) {
+            natureCache = { timestamp: now, data: data.items };
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ items: data.items }));
+            return;
+          }
+        }
+      } catch (err) {
+        console.warn('Nature resolver error:', err);
+      }
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ items: natureCache.data }));
+      return;
+    }
+
+    if (pathname === '/api/yt/shorts') {
+      const now = Date.now();
+      if (shortsServerCache.data.length > 0 && now - shortsServerCache.timestamp < 600000) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ items: shortsServerCache.data }));
+        return;
+      }
+
+      const shortsFallbackIds = [
+        'hCQ1CLC6L6Y', '6WZ-Gz6xGCQ', 'YH2gwSDjlWs', 'pTiinsycY8Y',
+        '0zALRFdVKMA', 'LKIm_c7Me9Q', 'SsVANESMNaY', 'Aq1EWrrpGwI',
+        'pzDRfya9hig', 'fiuqNkg6rJI', '2SUOPB8DI1A', 'UGw3nyn0cF8'
+      ];
+
+      try {
+        const handles = ['@YouTubeIndia', '@CrazyXYZ', '@MRINDIANHACKER'];
+        const resolved = await Promise.allSettled(
+          handles.map(h => resolveChannelVideoIds(h, 'shorts', 5))
+        );
+        const dynamicIds = resolved
+          .filter(r => r.status === 'fulfilled' && Array.isArray(r.value))
+          .flatMap(r => r.value);
+
+        const allIds = Array.from(new Set([...dynamicIds, ...shortsFallbackIds])).slice(0, 30);
+        const ytRes = await fetch(
+          `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&id=${allIds.join(',')}&key=${activeKey}`
+        );
+        if (ytRes.ok) {
+          const data = await ytRes.json();
+          if (data && data.items && data.items.length > 0) {
+            shortsServerCache = { timestamp: now, data: data.items };
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ items: data.items }));
+            return;
+          }
+        }
+      } catch (err) {
+        console.warn('Shorts resolver error:', err);
+      }
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ items: shortsServerCache.data }));
+      return;
+    }
+
+    if (pathname === '/api/yt/home-feed') {
+      const pageToken = queryParams.get('pageToken') || '';
+      const categoryId = queryParams.get('videoCategoryId') || '';
+      let targetUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics,liveStreamingDetails&chart=mostPopular&regionCode=IN&maxResults=24&key=${encodeURIComponent(activeKey)}`;
+      if (pageToken) targetUrl += `&pageToken=${encodeURIComponent(pageToken)}`;
+      if (categoryId) targetUrl += `&videoCategoryId=${encodeURIComponent(categoryId)}`;
+
+      try {
+        const ytRes = await fetch(targetUrl);
+        const data = await ytRes.json();
+        res.writeHead(ytRes.status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(data));
+        return;
+      } catch (err) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: err.message, items: [] }));
+        return;
+      }
     }
 
     try {
