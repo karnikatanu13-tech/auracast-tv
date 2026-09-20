@@ -1,30 +1,139 @@
 import { CloudSun, Wifi } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-const wallpapers = [
-  "/manus-storage/aravind-sreekumar-nair-PrDG8d9_C_c-unsplash_f4a84302.jpg",
-  "/manus-storage/pexels-danieljschwarz-34335198_49e99c7f.jpg",
-  "/manus-storage/pexels-donaldtong94-55787_1f50dfca.jpg",
-  "/manus-storage/pexels-friededia-30649280_9f46636f.jpg",
-  "/manus-storage/pexels-itsjatindubey-30816806_319f014c.jpg",
-  "/manus-storage/pexels-joshuaworoniecki-9713110_9c6c6c94.jpg",
-  "/manus-storage/pexels-kienvirak-4826377_2e013aac.jpg",
-  "/manus-storage/pexels-kienvirak-4932836_de7931d8.jpg",
-  "/manus-storage/pexels-martin-magnemyr-2914907-5234041_36bd15a1.jpg",
-  "/manus-storage/pexels-thomas-k-268383750-15347539_32052959.jpg",
+const localWallpapers: string[] = [
+  "/downloads/wlpr/140806234934333.jpeg",
+  "/downloads/wlpr/4644405861704843.jpeg",
+  "/downloads/wlpr/49258189670221828.jpeg",
+  "/downloads/wlpr/Blessings%20of%20Shree%20Krishna_.jpeg",
+  "/downloads/wlpr/ChatGPT%20Image%20May%2031%2C%202026%20at%2002_00_54%20PM.png",
+  "/downloads/wlpr/In%20a%20league%20of%20his%20own%E2%80%A6_he%20just%20walked%20away.jpeg",
+  "/downloads/wlpr/This%20is%20my%20pupperoni_.jpeg",
+  "/downloads/wlpr/aravind-sreekumar-nair-PrDG8d9_C_c-unsplash.jpg",
+  "/downloads/wlpr/doug-walters-QQ9MzSs-o1I-unsplash.jpg",
+  "/downloads/wlpr/javier-miranda-NOBHX-kLLvc-unsplash.jpg",
+  "/downloads/wlpr/pexels-anna-lashchenko-2164006561-39371354.jpg",
+  "/downloads/wlpr/pexels-danieljschwarz-34335198.jpg",
+  "/downloads/wlpr/pexels-dibakar-roy-2432543-5673975.jpg",
+  "/downloads/wlpr/pexels-donaldtong94-55787.jpg",
+  "/downloads/wlpr/pexels-duy-h-ng-2163760546-39180684.jpg",
+  "/downloads/wlpr/pexels-eclipse-chasers-716719984-36620445.jpg",
+  "/downloads/wlpr/pexels-filipp-romanovski-297235844-39061302.jpg",
+  "/downloads/wlpr/pexels-friededia-30649280.jpg",
+  "/downloads/wlpr/pexels-givegita-15456701.jpg",
+  "/downloads/wlpr/pexels-hakantahmaz-6015200.jpg",
+  "/downloads/wlpr/pexels-herbert-reinecke-2163996347-39364123.jpg",
+  "/downloads/wlpr/pexels-himeshmehtaa25-3519190.jpg",
+  "/downloads/wlpr/pexels-imagenesclau-39420127.jpg",
+  "/downloads/wlpr/pexels-iriser-1485015.jpg",
+  "/downloads/wlpr/pexels-itsjatindubey-30816806.jpg",
+  "/downloads/wlpr/pexels-javier-del-casar-154790595-38753315.jpg",
+  "/downloads/wlpr/pexels-joshuaworoniecki-9713110.jpg",
+  "/downloads/wlpr/pexels-jplenio-10781049.jpg",
+  "/downloads/wlpr/pexels-jurgen-32247829-7016412.jpg",
+  "/downloads/wlpr/pexels-kienvirak-4826377.jpg",
+  "/downloads/wlpr/pexels-kienvirak-4932836.jpg",
+  "/downloads/wlpr/pexels-kolkatarchobiwala-14097679.jpg",
+  "/downloads/wlpr/pexels-kolkatarchobiwala-27364815.jpg",
+  "/downloads/wlpr/pexels-lauripoldre-39583238.jpg",
+  "/downloads/wlpr/pexels-lorenzo-castellino-61076802-39103165.jpg",
+  "/downloads/wlpr/pexels-mahmutyilmaz-39015378.jpg",
+  "/downloads/wlpr/pexels-martin-magnemyr-2914907-5234041.jpg",
+  "/downloads/wlpr/pexels-muhammad-amdad-hossain-2163573768-39171173.jpg",
+  "/downloads/wlpr/pexels-naitonotu-32581089.jpg",
+  "/downloads/wlpr/pexels-nextvoyage-4061007.jpg",
+  "/downloads/wlpr/pexels-niamul-hossain-2163733621-39180797.jpg",
+  "/downloads/wlpr/pexels-njeromin-38166176.jpg",
+  "/downloads/wlpr/pexels-phinley-sperrer-2163513679-38986913.jpg",
+  "/downloads/wlpr/pexels-ravijha95-12112985.jpg",
+  "/downloads/wlpr/pexels-sonika-agarwal-1264788-29761475.jpg",
+  "/downloads/wlpr/pexels-thomas-k-268383750-15347539.jpg",
+  "/downloads/wlpr/pexels-vincent-riverson-2163806384-39207267.jpg",
+  "/downloads/wlpr/pexels-yizi-zeng-2163769773-39181034.jpg",
+  "/downloads/wlpr/ryan-hutton-Jztmx9yqjBw-unsplash.jpg",
+  "/downloads/wlpr/samuel-scrimshaw-KeUKM5N-e_g-unsplash.jpg",
+  "/downloads/wlpr/shot-by-cerqueira-0o_GEzyargo-unsplash.jpg",
+  "/downloads/wlpr/wolfgang-hasselmann-KhsmX_xEhss-unsplash.jpg"
 ];
+
+const STORAGE_KEY = "auracast_wlpr_stats_v2";
+
+function getStoredStats(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveStoredStats(stats: Record<string, number>) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(stats));
+  } catch {}
+}
+
+/**
+ * Frequency-weighted fair randomizer:
+ * Strictly prioritizes photos with the lowest appearance count,
+ * picking randomly within the lowest tier and preventing back-to-back repeats.
+ */
+function pickFairRandomPhoto(
+  available: string[],
+  currentSrc?: string,
+  statsRef?: React.MutableRefObject<Record<string, number>>
+): string {
+  if (!available || available.length === 0) return "";
+  if (available.length === 1) return available[0];
+
+  const stats = statsRef ? statsRef.current : getStoredStats();
+
+  // Find minimum appearance count among available photos
+  let minCount = Infinity;
+  for (const p of available) {
+    const count = stats[p] || 0;
+    if (count < minCount) minCount = count;
+  }
+
+  // Filter candidates in minimum count tier, excluding currently displayed photo
+  let candidates = available.filter(
+    (p) => (stats[p] || 0) === minCount && p !== currentSrc
+  );
+
+  // If candidate is empty (e.g. only currentSrc has minCount), check next tier
+  if (candidates.length === 0) {
+    let nextMin = Infinity;
+    for (const p of available) {
+      if (p === currentSrc) continue;
+      const count = stats[p] || 0;
+      if (count < nextMin) nextMin = count;
+    }
+    candidates = available.filter(
+      (p) => (stats[p] || 0) === nextMin && p !== currentSrc
+    );
+  }
+
+  if (candidates.length === 0) {
+    candidates = available.filter((p) => p !== currentSrc);
+  }
+  if (candidates.length === 0) candidates = available;
+
+  // Pick completely random image from least-seen tier
+  const picked = candidates[Math.floor(Math.random() * candidates.length)];
+
+  // Increment appearance count and persist
+  stats[picked] = (stats[picked] || 0) + 1;
+  if (statsRef) statsRef.current = stats;
+  saveStoredStats(stats);
+
+  return picked;
+}
 
 const weatherDescriptions: Record<number, string> = {
   0: "Clear sky", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast", 45: "Misty", 48: "Misty",
   51: "Light drizzle", 53: "Drizzle", 55: "Heavy drizzle", 61: "Light rain", 63: "Rain", 65: "Heavy rain",
   80: "Rain showers", 81: "Rain showers", 82: "Heavy showers", 95: "Thunderstorm", 96: "Stormy", 99: "Stormy",
 };
-
-function randomIndex(exclude: number) {
-  let next = Math.floor(Math.random() * wallpapers.length);
-  while (next === exclude && wallpapers.length > 1) next = Math.floor(Math.random() * wallpapers.length);
-  return next;
-}
 
 function formatTime(date: Date) {
   return new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" }).format(date);
@@ -35,46 +144,165 @@ function formatDate(date: Date) {
 }
 
 export default function TvSignIn() {
-  const [wallpaperIndex, setWallpaperIndex] = useState(() => Math.floor(Math.random() * wallpapers.length));
-  const [incomingIndex, setIncomingIndex] = useState<number | null>(null);
-  const wallpaperRef = useRef(wallpaperIndex);
-  const incomingRef = useRef<number | null>(null);
+  const [wallpapers, setWallpapers] = useState<string[]>(localWallpapers);
+  const statsRef = useRef<Record<string, number>>(getStoredStats());
+
+  // Randomized start on initial render: pickFairRandomPhoto guarantees random starting photo every visit
+  const [layerA, setLayerA] = useState<string>(() =>
+    pickFairRandomPhoto(localWallpapers, undefined, statsRef)
+  );
+  const [layerB, setLayerB] = useState<string>(() =>
+    pickFairRandomPhoto(localWallpapers, layerA, statsRef)
+  );
+  const [activeLayer, setActiveLayer] = useState<"A" | "B">("A");
+
+  const activeLayerRef = useRef<"A" | "B">(activeLayer);
+  activeLayerRef.current = activeLayer;
+
+  const currentPhotoRef = useRef<string>(layerA);
+  currentPhotoRef.current = activeLayer === "A" ? layerA : layerB;
+
+  const wallpapersRef = useRef<string[]>(wallpapers);
+  wallpapersRef.current = wallpapers;
+
+  const isTransitioningRef = useRef<boolean>(false);
+  const [isSwipingUpExit, setIsSwipingUpExit] = useState(false);
+
   const [clock, setClock] = useState(() => new Date());
   const [weather, setWeather] = useState<{ temperature: number; code: number } | null>(null);
 
+  // 1. Fetch dynamic wallpapers list from server
   useEffect(() => {
-    const preloaders = wallpapers.map((source) => {
-      const image = new Image();
-      image.src = source;
-      return image;
-    });
-    const slideshow = window.setInterval(() => {
-      if (incomingRef.current !== null) return;
-      const next = randomIndex(wallpaperRef.current);
-      wallpaperRef.current = next;
-      incomingRef.current = next;
-      setIncomingIndex(next);
-    }, 5000);
-    return () => {
-      window.clearInterval(slideshow);
-      incomingRef.current = null;
-      preloaders.forEach((image) => { image.onload = null; image.onerror = null; });
-    };
+    fetch("/api/wallpapers")
+      .then((r) => r.json())
+      .then((data) => {
+        if (data && Array.isArray(data.wallpapers) && data.wallpapers.length > 0) {
+          setWallpapers(data.wallpapers);
+        }
+      })
+      .catch(() => {});
   }, []);
 
+  // 2. Preload images in background
+  useEffect(() => {
+    wallpapers.forEach((src) => {
+      const img = new Image();
+      img.src = src;
+    });
+  }, [wallpapers]);
+
+  // 3. Glitch-Free Dual-Buffer Fade Crossfade Engine
+  const transitionToNext = async () => {
+    if (isTransitioningRef.current) return;
+    isTransitioningRef.current = true;
+
+    const currentSrc = currentPhotoRef.current;
+    const nextSrc = pickFairRandomPhoto(wallpapersRef.current, currentSrc, statsRef);
+    if (!nextSrc) {
+      isTransitioningRef.current = false;
+      return;
+    }
+
+    // Preload & decode in memory BEFORE swapping layer
+    const preloadImg = new Image();
+    preloadImg.src = nextSrc;
+    try {
+      if (preloadImg.decode) {
+        await preloadImg.decode();
+      } else {
+        await new Promise((resolve) => {
+          preloadImg.onload = resolve;
+          preloadImg.onerror = resolve;
+        });
+      }
+    } catch {
+      // Graceful fallback
+    }
+
+    const currentLayer = activeLayerRef.current;
+    if (currentLayer === "A") {
+      setLayerB(nextSrc);
+      requestAnimationFrame(() => {
+        setActiveLayer("B");
+        activeLayerRef.current = "B";
+        currentPhotoRef.current = nextSrc;
+        setTimeout(() => {
+          isTransitioningRef.current = false;
+        }, 1800);
+      });
+    } else {
+      setLayerA(nextSrc);
+      requestAnimationFrame(() => {
+        setActiveLayer("A");
+        activeLayerRef.current = "A";
+        currentPhotoRef.current = nextSrc;
+        setTimeout(() => {
+          isTransitioningRef.current = false;
+        }, 1800);
+      });
+    }
+  };
+
+  // 4. Auto-advance interval
+  useEffect(() => {
+    const interval = window.setInterval(transitionToNext, 6000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  // 5. Click anywhere to open home.html with smooth swipe-up exit animation
+  const handleOpenHome = () => {
+    if (isSwipingUpExit) return;
+    setIsSwipingUpExit(true);
+
+    // If running in TV iframe overlay, notify parent TV application
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: "close_screensaver" }, "*");
+      }
+    } catch {}
+
+    // Allow the swipe-up transition to physically glide up before navigating
+    setTimeout(() => {
+      window.location.assign("/home.html");
+    }, 650);
+  };
+
+  // Keyboard navigation (Enter / Space / Escape opens Home)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (["Space", "Enter", "Escape", "Backspace"].includes(e.code)) {
+        e.preventDefault();
+        handleOpenHome();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
+  // 6. Live Clock (Rewa IST)
   useEffect(() => {
     const interval = window.setInterval(() => setClock(new Date()), 1000);
     return () => window.clearInterval(interval);
   }, []);
 
+  // 7. Rewa Weather from Open-Meteo
   useEffect(() => {
     let cancelled = false;
     const loadWeather = async () => {
       try {
-        const response = await fetch("https://api.open-meteo.com/v1/forecast?latitude=24.5362&longitude=81.3037&current=temperature_2m,weather_code&timezone=Asia%2FKolkata");
+        const response = await fetch(
+          "https://api.open-meteo.com/v1/forecast?latitude=24.5362&longitude=81.3037&current=temperature_2m,weather_code&timezone=Asia%2FKolkata"
+        );
         if (!response.ok) throw new Error("Weather request failed");
-        const data = await response.json() as { current?: { temperature_2m: number; weather_code: number } };
-        if (!cancelled && data.current) setWeather({ temperature: data.current.temperature_2m, code: data.current.weather_code });
+        const data = (await response.json()) as {
+          current?: { temperature_2m: number; weather_code: number };
+        };
+        if (!cancelled && data.current) {
+          setWeather({
+            temperature: data.current.temperature_2m,
+            code: data.current.weather_code,
+          });
+        }
       } catch {
         if (!cancelled) setWeather(null);
       }
@@ -87,28 +315,74 @@ export default function TvSignIn() {
     };
   }, []);
 
-  const finishCrossfade = () => {
-    if (incomingIndex === null) return;
-    setWallpaperIndex(incomingIndex);
-    incomingRef.current = null;
-    setIncomingIndex(null);
-  };
+  // Progress metrics: how many unique photos have appeared
+  const stats = statsRef.current;
+  const uniqueSeenCount = wallpapers.filter((p) => (stats[p] || 0) > 0).length;
 
   return (
-    <main className="tv-page ambient-page">
-      <div className="tv-wallpaper tv-wallpaper-current" style={{ backgroundImage: `url("${wallpapers[wallpaperIndex]}")` }} aria-hidden="true" />
-      {incomingIndex !== null && <div className="tv-wallpaper tv-wallpaper-incoming" onAnimationEnd={finishCrossfade} style={{ backgroundImage: `url("${wallpapers[incomingIndex]}")` }} aria-hidden="true" />}
+    <main
+      className={`tv-page ambient-page ${isSwipingUpExit ? "page-swiping-up" : ""}`}
+      onClick={handleOpenHome}
+      style={{ cursor: "pointer" }}
+    >
+      {/* Permanent Dual-Buffer Wallpaper Layers with Glitch-Free Fade Transition */}
+      <div
+        className={`tv-wallpaper ${activeLayer === "A" ? "is-active" : "is-inactive"}`}
+        style={{ backgroundImage: `url("${layerA}")` }}
+        aria-hidden="true"
+      />
+      <div
+        className={`tv-wallpaper ${activeLayer === "B" ? "is-active" : "is-inactive"}`}
+        style={{ backgroundImage: `url("${layerB}")` }}
+        aria-hidden="true"
+      />
+
       <div className="tv-vignette" aria-hidden="true" />
+
       <header className="tv-header">
-        <div className="tv-brand"><span className="tv-brand-orb"><Wifi size={18} /></span><span>auracast</span></div>
-        <div className="tv-status"><span className="tv-status-dot" /> Ready to cast</div>
+        <div className="tv-brand">
+          <span className="tv-brand-orb">
+            <Wifi size={18} />
+          </span>
+          <span>auracast</span>
+        </div>
+        <div className="tv-status">
+          <span className="tv-status-dot" /> Ready to cast
+        </div>
       </header>
+
       <section className="ambient-info" aria-label="Rewa ambient information">
-        <div className="ambient-weather"><CloudSun size={27} /><div><strong>{weather ? `${Math.round(weather.temperature)}°C` : "—"}</strong><span>{weather ? weatherDescriptions[weather.code] || "Current conditions" : "Rewa weather"}</span></div></div>
+        <div className="ambient-weather">
+          <CloudSun size={27} />
+          <div>
+            <strong>{weather ? `${Math.round(weather.temperature)}°C` : "—"}</strong>
+            <span>
+              {weather
+                ? weatherDescriptions[weather.code] || "Current conditions"
+                : "Rewa weather"}
+            </span>
+          </div>
+        </div>
         <div className="ambient-place">Rewa, Madhya Pradesh</div>
         <div className="ambient-time">{formatTime(clock)}</div>
         <div className="ambient-date">{formatDate(clock)}</div>
-        <div className="ambient-progress"><span style={{ width: `${((wallpaperIndex + 1) / wallpapers.length) * 100}%` }} /></div>
+        <div
+          className="ambient-progress"
+          title={`${uniqueSeenCount} of ${wallpapers.length} wallpapers discovered`}
+        >
+          <span
+            style={{
+              width: `${(uniqueSeenCount / (wallpapers.length || 1)) * 100}%`,
+            }}
+          />
+        </div>
+        <div className="ambient-tap-hint">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+            <polyline points="9 22 9 12 15 12 15 22"/>
+          </svg>
+          <span>Click anywhere to open Home · {uniqueSeenCount}/{wallpapers.length} discovered</span>
+        </div>
       </section>
     </main>
   );

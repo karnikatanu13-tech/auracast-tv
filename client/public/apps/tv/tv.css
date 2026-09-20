@@ -1,0 +1,996 @@
+/**
+ * AuraCast TV Receiver Stylesheet
+ * High-performance 10-foot TV UI designed for modern streaming stick hardware.
+ * Strict anti-AI-slop design system: Outfit + DM Sans typography, deep obsidian surfaces,
+ * high-contrast solid focus outlines (3.5px), zero generic purple gradients.
+ */
+
+:root {
+  /* Obsidian Dark Palette */
+  --bg-tv: #07090d;
+  --bg-surface: #0e1218;
+  --bg-surface-raised: #151a24;
+  --bg-card: #131822;
+  --bg-card-hover: #1c2331;
+  --border-subtle: #1f2735;
+  --border-highlight: #2f3b4f;
+
+  /* Typography Scale & Colors */
+  --text-primary: #ffffff;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --text-subtle: #64748b;
+
+  /* Deliberate Hardware Accents */
+  --accent-cyan: #38bdf8;
+  --accent-gold: #f59e0b;
+  --accent-emerald: #22c55e;
+  --accent-crimson: #ef4444;
+
+  /* Focus System */
+  --focus-outline-color: #ffffff;
+  --focus-outline-width: 3.5px;
+  --focus-offset: 3px;
+  --focus-shadow: 0 16px 36px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(255, 255, 255, 0.2);
+
+  /* Fonts */
+  --font-display: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-body: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'SF Mono', 'Roboto Mono', Menlo, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background-color: var(--bg-tv);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ==========================================================================
+   1. TV Status Bar & Live Telemetry Feed
+   ========================================================================== */
+.tv-status-bar {
+  height: 60px;
+  padding: 0 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background-color: #050609;
+  border-bottom: 1px solid var(--border-subtle);
+  z-index: 100;
+  position: relative;
+}
+
+.status-left {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.logo-cluster {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.logo {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 1.5px;
+  color: #ffffff;
+}
+
+.logo-sub {
+  color: var(--accent-cyan);
+}
+
+.receiver-tag {
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: #18202d;
+  color: #94a3b8;
+  letter-spacing: 1px;
+}
+
+.lan-tag {
+  font-size: 12px;
+  font-family: var(--font-mono);
+  color: var(--text-subtle);
+  letter-spacing: 0.2px;
+}
+
+/* Live Event Telemetry Box */
+.telemetry-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #0d1219;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  padding: 4px 16px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.telem-label {
+  color: var(--text-subtle);
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+
+.telem-val {
+  color: var(--accent-cyan);
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.telem-details {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.status-right {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.pair-code-badge {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.badge-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  color: var(--text-subtle);
+  font-family: var(--font-display);
+}
+
+.badge-pin {
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: 4px;
+  font-family: var(--font-mono);
+  color: #ffffff;
+}
+
+.conn-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  padding: 5px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  font-family: var(--font-display);
+}
+
+.conn-badge .badge-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.conn-badge.disconnected {
+  border-color: #3b1818;
+  color: #f87171;
+  background: rgba(239, 68, 68, 0.08);
+}
+
+.conn-badge.disconnected .badge-dot {
+  background-color: var(--accent-crimson);
+}
+
+.conn-badge.connected {
+  border-color: #144627;
+  color: #4ade80;
+  background: rgba(34, 197, 94, 0.08);
+}
+
+.conn-badge.connected .badge-dot {
+  background-color: var(--accent-emerald);
+  box-shadow: 0 0 8px var(--accent-emerald);
+}
+
+/* ==========================================================================
+   2. Top Navigation Bar (10-Foot Focus Target)
+   ========================================================================== */
+.tv-nav-bar {
+  height: 60px;
+  padding: 0 48px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background-color: var(--bg-tv);
+  border-bottom: 1px solid #111620;
+}
+
+.nav-item {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  padding: 8px 18px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), background 0.15s ease, color 0.15s ease;
+}
+
+.nav-item.active {
+  color: #ffffff;
+  background: #161d28;
+}
+
+.ui-icon {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+/* ==========================================================================
+   3. Main Scroll View
+   ========================================================================== */
+.tv-scroll-view {
+  height: calc(100vh - 120px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-bottom: 60px;
+  scroll-behavior: smooth;
+}
+
+.tv-scroll-view::-webkit-scrollbar {
+  display: none;
+}
+
+.tv-view {
+  padding: 32px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+}
+
+/* ==========================================================================
+   4. Featured Hero Banner (Asymmetric Editorial Layout)
+   ========================================================================== */
+.featured-hero {
+  background: linear-gradient(135deg, #0d121b 0%, #111722 100%);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  padding: 40px 48px;
+  display: grid;
+  grid-template-columns: 1.45fr 1fr;
+  gap: 36px;
+  align-items: center;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+}
+
+.hero-left {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.hero-metadata {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.meta-tag {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: #18212e;
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+  letter-spacing: 0.5px;
+}
+
+.meta-tag.rating {
+  background: rgba(245, 158, 11, 0.12);
+  color: var(--accent-gold);
+  border-color: rgba(245, 158, 11, 0.3);
+}
+
+.meta-tag.year {
+  color: var(--text-muted);
+}
+
+.hero-title {
+  font-family: var(--font-display);
+  font-size: 42px;
+  font-weight: 900;
+  letter-spacing: -0.5px;
+  line-height: 1.1;
+  color: #ffffff;
+}
+
+.hero-desc {
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  max-width: 640px;
+}
+
+.hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 8px;
+}
+
+.hero-right-poster {
+  display: flex;
+  justify-content: flex-end;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7);
+}
+
+.poster-art-svg {
+  width: 100%;
+  height: auto;
+  max-width: 380px;
+  display: block;
+}
+
+/* TV Action Buttons */
+.btn-tv {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  padding: 12px 24px;
+  border-radius: 8px;
+  border: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), outline 0.15s ease;
+}
+
+.btn-tv.primary {
+  background: #ffffff;
+  color: #000000;
+}
+
+.btn-tv.secondary {
+  background: #202735;
+  color: #ffffff;
+  border: 1px solid #2f3a4e;
+}
+
+/* ==========================================================================
+   5. Content Rows & Continuous Horizontal Tracks
+   ========================================================================== */
+.content-row {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.row-header {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.row-heading {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  color: #ffffff;
+}
+
+.row-counter {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-subtle);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.cards-track {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  overflow-x: auto;
+  padding: 12px 4px;
+  scroll-behavior: smooth;
+}
+
+.cards-track::-webkit-scrollbar {
+  display: none;
+}
+
+/* ==========================================================================
+   6. Card Components (10-Foot Tactile Cards)
+   ========================================================================== */
+.card {
+  border-radius: 10px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+  cursor: pointer;
+  flex-shrink: 0;
+  position: relative;
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), outline 0.18s ease, box-shadow 0.18s ease;
+}
+
+/* Continue Watching Card */
+.card.continue-card {
+  width: 290px;
+  display: flex;
+  flex-direction: column;
+}
+
+.card-thumb {
+  position: relative;
+  width: 100%;
+  height: 150px;
+  overflow: hidden;
+  background: #090e15;
+}
+
+.card-thumb svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.thumb-badge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  font-family: var(--font-display);
+  font-size: 9px;
+  font-weight: 900;
+  background: rgba(0, 0, 0, 0.85);
+  color: var(--accent-cyan);
+  padding: 3px 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+}
+
+.card-body {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--bg-card);
+}
+
+.card-title {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.card-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.progress-bar {
+  margin-top: 6px;
+  height: 3px;
+  background: #212937;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: var(--accent-cyan);
+}
+
+/* Movie Poster Card */
+.card.poster-card {
+  width: 180px;
+  display: flex;
+  flex-direction: column;
+}
+
+.poster-art {
+  position: relative;
+  width: 100%;
+  height: 240px;
+  overflow: hidden;
+  background: #080a0f;
+}
+
+.poster-art svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.poster-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  font-family: var(--font-display);
+  font-size: 9px;
+  font-weight: 900;
+  background: rgba(0, 0, 0, 0.88);
+  color: var(--accent-cyan);
+  padding: 3px 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  letter-spacing: 0.5px;
+}
+
+.poster-footer {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--bg-card);
+}
+
+.poster-title {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #ffffff;
+}
+
+.poster-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* Installed App Card */
+.card.app-card {
+  width: 160px;
+  height: 160px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+
+.app-icon {
+  width: 60px;
+  height: 60px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+.app-c1 { background: #dc2626; }
+.app-c2 { background: #059669; }
+.app-c3 { background: #e11d48; }
+.app-c4 { background: #475569; }
+
+.app-name {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+/* ==========================================================================
+   7. FOCUS SYSTEM (3.5px Solid White High-Visibility Ring)
+   ========================================================================== */
+.focusable.focused {
+  outline: var(--focus-outline-width) solid var(--focus-outline-color) !important;
+  outline-offset: var(--focus-offset) !important;
+  transform: scale(1.05);
+  box-shadow: var(--focus-shadow);
+  z-index: 25;
+}
+
+.nav-item.focusable.focused {
+  background: #ffffff !important;
+  color: #000000 !important;
+  outline: none !important;
+  transform: scale(1.06);
+}
+
+.btn-tv.focusable.focused {
+  outline: var(--focus-outline-width) solid var(--focus-outline-color) !important;
+  outline-offset: var(--focus-offset) !important;
+  transform: scale(1.06);
+}
+
+/* ==========================================================================
+   8. Search Screen (Phone Text Sync Mode)
+   ========================================================================== */
+.search-view-container {
+  max-width: 860px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.search-bar-wrap {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: #0f141d;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 12px 20px;
+}
+
+.search-icon {
+  color: var(--text-subtle);
+  flex-shrink: 0;
+}
+
+.search-input-display {
+  flex: 1;
+  background: transparent;
+  border: none;
+  font-family: var(--font-body);
+  font-size: 20px;
+  font-weight: 600;
+  color: #ffffff;
+  outline: none;
+}
+
+.search-input-display::placeholder {
+  color: var(--text-subtle);
+}
+
+.search-tip-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #111722;
+  border: 1px solid rgba(56, 189, 248, 0.2);
+  border-radius: 8px;
+  padding: 12px 18px;
+  font-size: 14px;
+  color: var(--accent-cyan);
+}
+
+.tip-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-cyan);
+  box-shadow: 0 0 6px var(--accent-cyan);
+}
+
+.search-results-track {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+/* ==========================================================================
+   9. Settings Screen (Stick LAN & Pairing Configuration)
+   ========================================================================== */
+.settings-view-container {
+  max-width: 760px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.settings-header h2 {
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 800;
+}
+
+.settings-header p {
+  font-size: 14px;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+
+.settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.setting-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 20px 24px;
+  background: #0f141d;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+}
+
+.setting-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.s-title {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.s-sub {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.system-tag {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 4px;
+  background: rgba(34, 197, 94, 0.12);
+  color: var(--accent-emerald);
+  border: 1px solid rgba(34, 197, 94, 0.3);
+}
+
+.s-val {
+  font-size: 32px;
+  font-weight: 900;
+  font-family: var(--font-mono);
+  letter-spacing: 6px;
+  color: var(--accent-cyan);
+  margin-top: 4px;
+}
+
+/* ==========================================================================
+   10. Fullscreen Media Player Overlay
+   ========================================================================== */
+.media-player-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: #000000;
+}
+
+.media-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.media-hud {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 48px 64px;
+  background: linear-gradient(180deg, rgba(0,0,0,0.85) 0%, transparent 30%, transparent 70%, rgba(0,0,0,0.92) 100%);
+  opacity: 1;
+  transition: opacity 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.media-hud.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.media-header {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+.media-player-title {
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 800;
+}
+
+.player-pill {
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 900;
+  background: #182231;
+  color: var(--accent-cyan);
+  padding: 4px 10px;
+  border-radius: 4px;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  letter-spacing: 0.5px;
+}
+
+.media-center-feedback {
+  align-self: center;
+  font-size: 40px;
+  font-family: var(--font-display);
+  font-weight: 800;
+  background: rgba(0, 0, 0, 0.75);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 50%;
+  width: 96px;
+  height: 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  transform: scale(0.9);
+}
+
+.media-center-feedback.show {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.media-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.scrub-container {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.time-label {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.scrub-bar {
+  flex: 1;
+  height: 6px;
+  background: #202735;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.scrub-fill {
+  height: 100%;
+  background: var(--accent-cyan);
+}
+
+.player-controls-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.volume-indicator {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+/* ==========================================================================
+   11. Toast System
+   ========================================================================== */
+.tv-toast {
+  position: fixed;
+  bottom: 36px;
+  left: 50%;
+  transform: translateX(-50%) translateY(80px);
+  background: #111722;
+  border: 1px solid var(--accent-cyan);
+  padding: 10px 24px;
+  border-radius: 8px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 15px;
+  color: #ffffff;
+  opacity: 0;
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  z-index: 300;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+}
+
+.tv-toast.show {
+  transform: translateX(-50%) translateY(0);
+  opacity: 1;
+}
+
+/* ==========================================================================
+   12. Accessibility & 4K Scale Media Queries
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .focusable.focused,
+  .nav-item.focusable.focused,
+  .btn-tv.focusable.focused {
+    transform: none !important;
+  }
+}
+
+/* 4K Ultra HD Display Scaling */
+@media (min-width: 2560px) {
+  .tv-status-bar {
+    height: 80px;
+    padding: 0 64px;
+  }
+  .tv-nav-bar {
+    height: 80px;
+    padding: 0 64px;
+  }
+  .logo { font-size: 26px; }
+  .nav-item { font-size: 18px; padding: 12px 24px; }
+  .tv-view { padding: 48px 64px; gap: 56px; }
+  .hero-title { font-size: 56px; }
+  .hero-desc { font-size: 20px; max-width: 800px; }
+  .card.continue-card { width: 380px; }
+  .card-thumb { height: 190px; }
+  .card.poster-card { width: 230px; }
+  .poster-art { height: 320px; }
+  .card.app-card { width: 200px; height: 200px; }
+  .app-icon { width: 80px; height: 80px; }
+}
+
+/* ==========================================================================
+   13. Fullscreen Ambient Screensaver Overlay
+   ========================================================================== */
+.ambient-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 250;
+  background: #000000;
+}
+
+.ambient-iframe {
+  width: 100vw;
+  height: 100vh;
+  border: none;
+  display: block;
+}

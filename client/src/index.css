@@ -191,7 +191,7 @@ h1 span { color: var(--lime); }
 
 /* Android TV sign-in experience */
 .tv-page { position: relative; display: flex; flex-direction: column; min-height: 100svh; overflow: hidden; color: #fff; background: #12151b; font-family: var(--font); isolation: isolate; }
-.tv-wallpaper { position: absolute; inset: -2%; z-index: -3; background-position: center; background-size: cover; filter: saturate(.82) contrast(1.05); animation: tv-wallpaper-in 900ms var(--ease); transition: background-image 700ms ease; }
+.tv-wallpaper { position: absolute; inset: -2%; z-index: -3; background-position: center; background-size: cover; filter: saturate(.82) contrast(1.05); }
 .tv-vignette { position: absolute; inset: 0; z-index: -2; background: radial-gradient(circle at 52% 45%, transparent 4%, rgba(5,8,14,.12) 30%, rgba(3,5,9,.84) 100%), linear-gradient(90deg, rgba(4,7,13,.74) 0%, rgba(5,8,14,.43) 44%, rgba(5,8,14,.42) 100%); pointer-events: none; }
 .tv-page::after { content: ""; position: absolute; inset: 0; z-index: -1; opacity: .08; pointer-events: none; background-image: linear-gradient(rgba(255,255,255,.1) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.1) 1px, transparent 1px); background-size: 90px 90px; mask-image: linear-gradient(transparent, #000 25%, #000 75%, transparent); }
 .tv-header, .tv-footer { display: flex; align-items: center; justify-content: space-between; width: min(100% - 108px, 1720px); margin: 0 auto; }
@@ -276,12 +276,39 @@ h1 span { color: var(--lime); }
   .tv-wallpaper, .tv-content, .tv-signin-card { animation: none; }
 }
 
-/* Minimal bright screensaver finish */
-.ambient-page { background: #798a91; }
-.ambient-page .tv-wallpaper { animation: none; filter: saturate(1.02) contrast(1.02) brightness(1.16); }
-.ambient-page .tv-wallpaper-current { opacity: 1; }
-.ambient-page .tv-wallpaper-incoming { z-index: -2; opacity: 0; animation: ambient-crossfade 1200ms ease-in-out forwards; }
-.ambient-page .tv-vignette { background: linear-gradient(90deg, rgba(5,9,15,.06) 0%, rgba(5,9,15,.02) 48%, rgba(5,9,15,.34) 100%), linear-gradient(0deg, rgba(4,8,12,.55) 0%, rgba(4,8,12,.02) 38%, rgba(4,8,12,.06) 100%); }
+.ambient-page {
+  background: #000000;
+  cursor: pointer;
+  user-select: none;
+  transform: translate3d(0, 0, 0);
+  transition: transform 700ms cubic-bezier(0.16, 1, 0.3, 1), opacity 700ms ease;
+  will-change: transform, opacity;
+}
+.ambient-page.page-swiping-up {
+  transform: translate3d(0, -100%, 0) !important;
+  opacity: 0.95 !important;
+  pointer-events: none !important;
+}
+.ambient-page .tv-wallpaper {
+  position: absolute;
+  inset: -2%;
+  background-position: center;
+  background-size: cover;
+  filter: saturate(1.05) contrast(1.02) brightness(1.12);
+  transition: opacity 1600ms cubic-bezier(0.4, 0, 0.2, 1);
+  will-change: opacity;
+  animation: none !important;
+  pointer-events: none;
+}
+.ambient-page .tv-wallpaper.is-active {
+  opacity: 1;
+  z-index: -2;
+}
+.ambient-page .tv-wallpaper.is-inactive {
+  opacity: 0;
+  z-index: -3;
+}
+.ambient-page .tv-vignette { background: linear-gradient(90deg, rgba(5,9,15,.06) 0%, rgba(5,9,15,.02) 48%, rgba(5,9,15,.34) 100%), linear-gradient(0deg, rgba(4,8,12,.55) 0%, rgba(4,8,12,.02) 38%, rgba(4,8,12,.06) 100%); z-index: -1; }
 .ambient-page .tv-header { position: relative; z-index: 2; }
 .ambient-info { position: absolute; right: min(7vw, 115px); bottom: min(7vw, 90px); z-index: 2; display: flex; flex-direction: column; align-items: flex-end; color: #fff; text-align: right; text-shadow: 0 2px 22px rgba(0,0,0,.35); animation: ambient-info-in 900ms var(--ease) both; }
 .ambient-weather { display: flex; align-items: center; gap: 11px; margin-bottom: 10px; }
@@ -294,7 +321,8 @@ h1 span { color: var(--lime); }
 .ambient-date { margin-top: 8px; color: rgba(255,255,255,.88); font-size: 15px; letter-spacing: .02em; }
 .ambient-progress { width: 145px; height: 2px; margin-top: 27px; overflow: hidden; background: rgba(255,255,255,.35); }
 .ambient-progress span { display: block; height: 100%; background: #fff; box-shadow: 0 0 9px rgba(255,255,255,.9); transition: width 700ms var(--ease); }
-@keyframes ambient-crossfade { from { opacity: 0; transform: scale(1.015); } to { opacity: 1; transform: scale(1); } }
+.ambient-tap-hint { margin-top: 10px; color: rgba(255,255,255,0.45); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; display: flex; align-items: center; gap: 6px; }
+.ambient-tap-hint svg { opacity: 0.65; }
 @keyframes ambient-info-in { from { opacity: 0; transform: translateY(13px); } to { opacity: 1; transform: translateY(0); } }
 @media (max-width: 700px) {
   .ambient-page .tv-header { width: calc(100% - 36px); }
@@ -303,14 +331,9 @@ h1 span { color: var(--lime); }
   .ambient-date { font-size: 12px; }
   .ambient-place { font-size: 9px; }
 }
-@media (prefers-reduced-motion: reduce) { .ambient-page .tv-wallpaper-incoming, .ambient-info { animation: none; opacity: 1; } }
-
-/* Crossfade ordering fix: the outgoing image stays behind the incoming image for the entire animation. */
-.ambient-page .tv-wallpaper-current { z-index: -3; }
-.ambient-page .tv-wallpaper-incoming { z-index: -2; }
-.ambient-page .tv-vignette { z-index: -1; }
 @media (prefers-reduced-motion: reduce) {
-  .ambient-page .tv-wallpaper-incoming { animation: ambient-crossfade 1ms linear forwards; }
+  .ambient-page .tv-wallpaper { transition-duration: 0.01ms !important; }
+  .ambient-info { animation: none; opacity: 1; }
 }
 
 /* Android TV streaming home: cinematic hero + content rails */
