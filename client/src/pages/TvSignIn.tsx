@@ -1,20 +1,33 @@
 import { CloudSun, Wifi } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-const localWallpapers = [
+const localWallpapers: string[] = [
+  "/downloads/wlpr/140806234934333.jpeg",
+  "/downloads/wlpr/4644405861704843.jpeg",
+  "/downloads/wlpr/49258189670221828.jpeg",
+  "/downloads/wlpr/Blessings%20of%20Shree%20Krishna_.jpeg",
+  "/downloads/wlpr/ChatGPT%20Image%20May%2031%2C%202026%20at%2002_00_54%20PM.png",
+  "/downloads/wlpr/In%20a%20league%20of%20his%20own%E2%80%A6_he%20just%20walked%20away.jpeg",
+  "/downloads/wlpr/This%20is%20my%20pupperoni_.jpeg",
   "/downloads/wlpr/aravind-sreekumar-nair-PrDG8d9_C_c-unsplash.jpg",
   "/downloads/wlpr/doug-walters-QQ9MzSs-o1I-unsplash.jpg",
   "/downloads/wlpr/javier-miranda-NOBHX-kLLvc-unsplash.jpg",
+  "/downloads/wlpr/pexels-anna-lashchenko-2164006561-39371354.jpg",
   "/downloads/wlpr/pexels-danieljschwarz-34335198.jpg",
   "/downloads/wlpr/pexels-dibakar-roy-2432543-5673975.jpg",
   "/downloads/wlpr/pexels-donaldtong94-55787.jpg",
+  "/downloads/wlpr/pexels-duy-h-ng-2163760546-39180684.jpg",
+  "/downloads/wlpr/pexels-eclipse-chasers-716719984-36620445.jpg",
+  "/downloads/wlpr/pexels-filipp-romanovski-297235844-39061302.jpg",
   "/downloads/wlpr/pexels-friededia-30649280.jpg",
   "/downloads/wlpr/pexels-givegita-15456701.jpg",
   "/downloads/wlpr/pexels-hakantahmaz-6015200.jpg",
+  "/downloads/wlpr/pexels-herbert-reinecke-2163996347-39364123.jpg",
   "/downloads/wlpr/pexels-himeshmehtaa25-3519190.jpg",
   "/downloads/wlpr/pexels-imagenesclau-39420127.jpg",
   "/downloads/wlpr/pexels-iriser-1485015.jpg",
   "/downloads/wlpr/pexels-itsjatindubey-30816806.jpg",
+  "/downloads/wlpr/pexels-javier-del-casar-154790595-38753315.jpg",
   "/downloads/wlpr/pexels-joshuaworoniecki-9713110.jpg",
   "/downloads/wlpr/pexels-jplenio-10781049.jpg",
   "/downloads/wlpr/pexels-jurgen-32247829-7016412.jpg",
@@ -23,24 +36,97 @@ const localWallpapers = [
   "/downloads/wlpr/pexels-kolkatarchobiwala-14097679.jpg",
   "/downloads/wlpr/pexels-kolkatarchobiwala-27364815.jpg",
   "/downloads/wlpr/pexels-lauripoldre-39583238.jpg",
+  "/downloads/wlpr/pexels-lorenzo-castellino-61076802-39103165.jpg",
+  "/downloads/wlpr/pexels-mahmutyilmaz-39015378.jpg",
   "/downloads/wlpr/pexels-martin-magnemyr-2914907-5234041.jpg",
+  "/downloads/wlpr/pexels-muhammad-amdad-hossain-2163573768-39171173.jpg",
+  "/downloads/wlpr/pexels-naitonotu-32581089.jpg",
   "/downloads/wlpr/pexels-nextvoyage-4061007.jpg",
+  "/downloads/wlpr/pexels-niamul-hossain-2163733621-39180797.jpg",
+  "/downloads/wlpr/pexels-njeromin-38166176.jpg",
+  "/downloads/wlpr/pexels-phinley-sperrer-2163513679-38986913.jpg",
   "/downloads/wlpr/pexels-ravijha95-12112985.jpg",
   "/downloads/wlpr/pexels-sonika-agarwal-1264788-29761475.jpg",
   "/downloads/wlpr/pexels-thomas-k-268383750-15347539.jpg",
+  "/downloads/wlpr/pexels-vincent-riverson-2163806384-39207267.jpg",
+  "/downloads/wlpr/pexels-yizi-zeng-2163769773-39181034.jpg",
   "/downloads/wlpr/ryan-hutton-Jztmx9yqjBw-unsplash.jpg",
   "/downloads/wlpr/samuel-scrimshaw-KeUKM5N-e_g-unsplash.jpg",
   "/downloads/wlpr/shot-by-cerqueira-0o_GEzyargo-unsplash.jpg",
   "/downloads/wlpr/wolfgang-hasselmann-KhsmX_xEhss-unsplash.jpg"
 ];
 
-function shuffleArray<T>(array: T[]): T[] {
-  const arr = [...array];
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
+const STORAGE_KEY = "auracast_wlpr_stats_v2";
+
+function getStoredStats(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
   }
-  return arr;
+}
+
+function saveStoredStats(stats: Record<string, number>) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(stats));
+  } catch {}
+}
+
+/**
+ * Frequency-weighted fair randomizer:
+ * Strictly prioritizes photos with the lowest appearance count,
+ * picking randomly within the lowest tier and preventing back-to-back repeats.
+ */
+function pickFairRandomPhoto(
+  available: string[],
+  currentSrc?: string,
+  statsRef?: React.MutableRefObject<Record<string, number>>
+): string {
+  if (!available || available.length === 0) return "";
+  if (available.length === 1) return available[0];
+
+  const stats = statsRef ? statsRef.current : getStoredStats();
+
+  // Find minimum appearance count among available photos
+  let minCount = Infinity;
+  for (const p of available) {
+    const count = stats[p] || 0;
+    if (count < minCount) minCount = count;
+  }
+
+  // Filter candidates in minimum count tier, excluding currently displayed photo
+  let candidates = available.filter(
+    (p) => (stats[p] || 0) === minCount && p !== currentSrc
+  );
+
+  // If candidate is empty (e.g. only currentSrc has minCount), check next tier
+  if (candidates.length === 0) {
+    let nextMin = Infinity;
+    for (const p of available) {
+      if (p === currentSrc) continue;
+      const count = stats[p] || 0;
+      if (count < nextMin) nextMin = count;
+    }
+    candidates = available.filter(
+      (p) => (stats[p] || 0) === nextMin && p !== currentSrc
+    );
+  }
+
+  if (candidates.length === 0) {
+    candidates = available.filter((p) => p !== currentSrc);
+  }
+  if (candidates.length === 0) candidates = available;
+
+  // Pick completely random image from least-seen tier
+  const picked = candidates[Math.floor(Math.random() * candidates.length)];
+
+  // Increment appearance count and persist
+  stats[picked] = (stats[picked] || 0) + 1;
+  if (statsRef) statsRef.current = stats;
+  saveStoredStats(stats);
+
+  return picked;
 }
 
 const weatherDescriptions: Record<number, string> = {
@@ -59,45 +145,39 @@ function formatDate(date: Date) {
 
 export default function TvSignIn() {
   const [wallpapers, setWallpapers] = useState<string[]>(localWallpapers);
+  const statsRef = useRef<Record<string, number>>(getStoredStats());
 
-  // Randomized non-repeating loop sequence: guarantees no duplicate photo in the whole cycle
-  const [playlist, setPlaylist] = useState<string[]>(() => shuffleArray(localWallpapers));
-  const [playlistIndex, setPlaylistIndex] = useState<number>(0);
-
-  const playlistRef = useRef<string[]>(playlist);
-  playlistRef.current = playlist;
-
-  const playlistIndexRef = useRef<number>(playlistIndex);
-  playlistIndexRef.current = playlistIndex;
-
-  const wallpapersRef = useRef(wallpapers);
-  wallpapersRef.current = wallpapers;
-
-  // Dual-buffer persistent layers with smooth fade crossfade
-  const [layerA, setLayerA] = useState(playlist[0] || localWallpapers[0]);
-  const [layerB, setLayerB] = useState(playlist[1 % playlist.length] || localWallpapers[1]);
+  // Randomized start on initial render: pickFairRandomPhoto guarantees random starting photo every visit
+  const [layerA, setLayerA] = useState<string>(() =>
+    pickFairRandomPhoto(localWallpapers, undefined, statsRef)
+  );
+  const [layerB, setLayerB] = useState<string>(() =>
+    pickFairRandomPhoto(localWallpapers, layerA, statsRef)
+  );
   const [activeLayer, setActiveLayer] = useState<"A" | "B">("A");
 
-  const activeLayerRef = useRef(activeLayer);
+  const activeLayerRef = useRef<"A" | "B">(activeLayer);
   activeLayerRef.current = activeLayer;
 
-  const isTransitioningRef = useRef(false);
+  const currentPhotoRef = useRef<string>(layerA);
+  currentPhotoRef.current = activeLayer === "A" ? layerA : layerB;
+
+  const wallpapersRef = useRef<string[]>(wallpapers);
+  wallpapersRef.current = wallpapers;
+
+  const isTransitioningRef = useRef<boolean>(false);
+  const [isSwipingUpExit, setIsSwipingUpExit] = useState(false);
 
   const [clock, setClock] = useState(() => new Date());
   const [weather, setWeather] = useState<{ temperature: number; code: number } | null>(null);
 
-  // 1. Fetch dynamic wallpapers list if running alongside server
+  // 1. Fetch dynamic wallpapers list from server
   useEffect(() => {
     fetch("/api/wallpapers")
       .then((r) => r.json())
       .then((data) => {
         if (data && Array.isArray(data.wallpapers) && data.wallpapers.length > 0) {
           setWallpapers(data.wallpapers);
-          const shuffled = shuffleArray(data.wallpapers);
-          setPlaylist(shuffled);
-          setPlaylistIndex(0);
-          setLayerA(shuffled[0]);
-          setLayerB(shuffled[1 % shuffled.length]);
         }
       })
       .catch(() => {});
@@ -111,44 +191,19 @@ export default function TvSignIn() {
     });
   }, [wallpapers]);
 
-  // 3. Selection function: strictly non-repeating across the entire loop sequence
-  const getNextWallpaper = (): string => {
-    const queue = playlistRef.current;
-    if (!queue || queue.length === 0) return "";
-    if (queue.length === 1) return queue[0];
-
-    let nextIdx = playlistIndexRef.current + 1;
-    if (nextIdx >= queue.length) {
-      // Whole sequence completed without repeating any photo!
-      // Generate new randomized loop sequence
-      const lastPhoto = queue[queue.length - 1];
-      const newQueue = shuffleArray(wallpapersRef.current);
-      // Ensure the first photo of the new cycle is not the same as the last photo of the previous cycle
-      if (newQueue[0] === lastPhoto && newQueue.length > 1) {
-        [newQueue[0], newQueue[1]] = [newQueue[1], newQueue[0]];
-      }
-      setPlaylist(newQueue);
-      playlistRef.current = newQueue;
-      nextIdx = 0;
-    }
-
-    setPlaylistIndex(nextIdx);
-    playlistIndexRef.current = nextIdx;
-    return playlistRef.current[nextIdx];
-  };
-
-  // 4. Glitch-free dual-buffer smooth fade transition engine
+  // 3. Glitch-Free Dual-Buffer Fade Crossfade Engine
   const transitionToNext = async () => {
     if (isTransitioningRef.current) return;
     isTransitioningRef.current = true;
 
-    const nextSrc = getNextWallpaper();
+    const currentSrc = currentPhotoRef.current;
+    const nextSrc = pickFairRandomPhoto(wallpapersRef.current, currentSrc, statsRef);
     if (!nextSrc) {
       isTransitioningRef.current = false;
       return;
     }
 
-    // Preload & decode in memory BEFORE changing visible layer
+    // Preload & decode in memory BEFORE swapping layer
     const preloadImg = new Image();
     preloadImg.src = nextSrc;
     try {
@@ -164,13 +219,13 @@ export default function TvSignIn() {
       // Graceful fallback
     }
 
-    // Update hidden layer while opacity is 0, then smoothly flip activeLayer
-    const currentActive = activeLayerRef.current;
-    if (currentActive === "A") {
+    const currentLayer = activeLayerRef.current;
+    if (currentLayer === "A") {
       setLayerB(nextSrc);
       requestAnimationFrame(() => {
         setActiveLayer("B");
         activeLayerRef.current = "B";
+        currentPhotoRef.current = nextSrc;
         setTimeout(() => {
           isTransitioningRef.current = false;
         }, 1800);
@@ -180,6 +235,7 @@ export default function TvSignIn() {
       requestAnimationFrame(() => {
         setActiveLayer("A");
         activeLayerRef.current = "A";
+        currentPhotoRef.current = nextSrc;
         setTimeout(() => {
           isTransitioningRef.current = false;
         }, 1800);
@@ -187,27 +243,25 @@ export default function TvSignIn() {
     }
   };
 
-  // Auto-advance loop timer
+  // 4. Auto-advance interval
   useEffect(() => {
     const interval = window.setInterval(transitionToNext, 6000);
     return () => window.clearInterval(interval);
   }, []);
 
-  const [isSwipingUpExit, setIsSwipingUpExit] = useState(false);
-
-  // Click anywhere to open home.html with a smooth swipe-up animation
+  // 5. Click anywhere to open home.html with smooth swipe-up exit animation
   const handleOpenHome = () => {
     if (isSwipingUpExit) return;
     setIsSwipingUpExit(true);
 
-    // If running in TV iframe overlay, notify TV application
+    // If running in TV iframe overlay, notify parent TV application
     try {
       if (window.parent && window.parent !== window) {
         window.parent.postMessage({ type: "close_screensaver" }, "*");
       }
     } catch {}
 
-    // Allow swipe-up animation to play smoothly before navigating
+    // Allow the swipe-up transition to physically glide up before navigating
     setTimeout(() => {
       window.location.assign("/home.html");
     }, 650);
@@ -225,13 +279,13 @@ export default function TvSignIn() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
-  // 5. Live Clock (Rewa IST)
+  // 6. Live Clock (Rewa IST)
   useEffect(() => {
     const interval = window.setInterval(() => setClock(new Date()), 1000);
     return () => window.clearInterval(interval);
   }, []);
 
-  // 6. Rewa Weather from Open-Meteo
+  // 7. Rewa Weather from Open-Meteo
   useEffect(() => {
     let cancelled = false;
     const loadWeather = async () => {
@@ -260,6 +314,10 @@ export default function TvSignIn() {
       window.clearInterval(interval);
     };
   }, []);
+
+  // Progress metrics: how many unique photos have appeared
+  const stats = statsRef.current;
+  const uniqueSeenCount = wallpapers.filter((p) => (stats[p] || 0) > 0).length;
 
   return (
     <main
@@ -310,11 +368,11 @@ export default function TvSignIn() {
         <div className="ambient-date">{formatDate(clock)}</div>
         <div
           className="ambient-progress"
-          title={`Photo ${playlistIndex + 1} of ${playlist.length} in non-repeating cycle`}
+          title={`${uniqueSeenCount} of ${wallpapers.length} wallpapers discovered`}
         >
           <span
             style={{
-              width: `${((playlistIndex + 1) / (playlist.length || 1)) * 100}%`,
+              width: `${(uniqueSeenCount / (wallpapers.length || 1)) * 100}%`,
             }}
           />
         </div>
@@ -323,7 +381,7 @@ export default function TvSignIn() {
             <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
             <polyline points="9 22 9 12 15 12 15 22"/>
           </svg>
-          <span>Click anywhere to open Home</span>
+          <span>Click anywhere to open Home · {uniqueSeenCount}/{wallpapers.length} discovered</span>
         </div>
       </section>
     </main>
