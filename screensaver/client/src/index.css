@@ -284,33 +284,18 @@ h1 span { color: var(--lime); }
   background-position: center;
   background-size: cover;
   filter: saturate(1.05) contrast(1.02) brightness(1.12);
-  will-change: transform, opacity;
+  transition: opacity 1600ms cubic-bezier(0.4, 0, 0.2, 1);
+  will-change: opacity;
   animation: none !important;
   pointer-events: none;
 }
-.ambient-page .tv-wallpaper.layer-active {
-  transform: translate3d(0, 0, 0);
+.ambient-page .tv-wallpaper.is-active {
   opacity: 1;
   z-index: -2;
-  transition: transform 1100ms cubic-bezier(0.16, 1, 0.3, 1), opacity 1100ms cubic-bezier(0.16, 1, 0.3, 1);
 }
-.ambient-page .tv-wallpaper.layer-inactive {
-  transform: translate3d(0, 100%, 0);
+.ambient-page .tv-wallpaper.is-inactive {
   opacity: 0;
   z-index: -3;
-  transition: none !important;
-}
-.ambient-page .tv-wallpaper.layer-swiping-up-in {
-  transform: translate3d(0, 0, 0);
-  opacity: 1;
-  z-index: -1;
-  transition: transform 1100ms cubic-bezier(0.16, 1, 0.3, 1), opacity 1100ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-.ambient-page .tv-wallpaper.layer-swiping-up-out {
-  transform: translate3d(0, -35%, 0);
-  opacity: 0;
-  z-index: -2;
-  transition: transform 1100ms cubic-bezier(0.16, 1, 0.3, 1), opacity 1100ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 .ambient-page .tv-vignette { background: linear-gradient(90deg, rgba(5,9,15,.06) 0%, rgba(5,9,15,.02) 48%, rgba(5,9,15,.34) 100%), linear-gradient(0deg, rgba(4,8,12,.55) 0%, rgba(4,8,12,.02) 38%, rgba(4,8,12,.06) 100%); z-index: -1; }
 .ambient-page .tv-header { position: relative; z-index: 2; }

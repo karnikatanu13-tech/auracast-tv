@@ -65,6 +65,13 @@ class TVApp {
       });
     });
 
+    // Listen for screensaver close/home requests from iframe
+    window.addEventListener('message', (e) => {
+      if (e.data && (e.data.type === 'close_screensaver' || e.data.type === 'home')) {
+        this.closeScreensaver();
+      }
+    });
+
     // Hero buttons
     document.getElementById('btn-hero-play').addEventListener('click', () => {
       this.openMediaPlayer('Chronos: Horizon Zero');

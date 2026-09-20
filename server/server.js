@@ -120,7 +120,7 @@ const server = http.createServer((req, res) => {
 
   // File resolution
   let filePath = '';
-  if (pathname === '/' || pathname === '/tv' || pathname === '/tv/') {
+  if (pathname === '/' || pathname === '/tv' || pathname === '/tv/' || pathname === '/home.html' || pathname === '/home') {
     filePath = path.join(ROOT_DIR, 'apps', 'tv', 'index.html');
   } else if (pathname === '/controller' || pathname === '/controller/') {
     filePath = path.join(ROOT_DIR, 'apps', 'controller', 'index.html');
