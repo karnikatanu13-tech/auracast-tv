@@ -45,10 +45,39 @@ function App() {
     );
   }
 
+  // Detect if running inside TV iframe overlay
+  let isEmbedded = false;
+  try {
+    isEmbedded = window.self !== window.top;
+  } catch {
+    isEmbedded = true;
+  }
+
   if (isTvSignIn) {
     return (
       <ThemeProvider defaultTheme="dark">
-        <TvSignIn />
+        {isEmbedded ? (
+          <TvSignIn />
+        ) : (
+          <div style={{ position: "relative", width: "100vw", height: "100vh", overflow: "hidden", background: "#06090e" }}>
+            {/* TV home screen mounted underneath so swiping up seamlessly reveals home.html */}
+            <iframe
+              src="/home.html"
+              style={{
+                position: "absolute",
+                inset: 0,
+                width: "100vw",
+                height: "100vh",
+                border: "none",
+                zIndex: 1,
+              }}
+              title="Home"
+            />
+            <div style={{ position: "absolute", inset: 0, zIndex: 10 }}>
+              <TvSignIn />
+            </div>
+          </div>
+        )}
       </ThemeProvider>
     );
   }
