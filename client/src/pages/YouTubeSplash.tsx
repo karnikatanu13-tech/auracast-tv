@@ -1,18 +1,16 @@
 import { ArrowUpRight, Play } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type CSSProperties, useEffect, useState } from "react";
 
-const quote = "A screen is not a destination. It is a doorway to somewhere worth staying.";
+const logoLetters = ["Y", "o", "u", "T", "u", "b", "e"];
 
 export default function YouTubeSplash() {
   const [ready, setReady] = useState(false);
 
-  const enterYouTube = () => {
-    window.location.assign("/youtube");
-  };
+  const enterYouTube = () => window.location.assign("/youtube");
 
   useEffect(() => {
-    const revealTimer = window.setTimeout(() => setReady(true), 450);
-    const redirectTimer = window.setTimeout(enterYouTube, 5200);
+    const revealTimer = window.setTimeout(() => setReady(true), 180);
+    const redirectTimer = window.setTimeout(enterYouTube, 4600);
     return () => {
       window.clearTimeout(revealTimer);
       window.clearTimeout(redirectTimer);
@@ -20,33 +18,39 @@ export default function YouTubeSplash() {
   }, []);
 
   return (
-    <main className={`youtube-splash ${ready ? "is-ready" : ""}`} onClick={enterYouTube}>
-      <div className="youtube-splash-orbit orbit-one" />
-      <div className="youtube-splash-orbit orbit-two" />
+    <main className={`youtube-splash youtube-logo-splash ${ready ? "is-ready" : ""}`} onClick={enterYouTube}>
       <div className="youtube-splash-grain" />
+      <div className="youtube-logo-halo halo-one" />
+      <div className="youtube-logo-halo halo-two" />
       <div className="youtube-splash-topline">
         <span className="youtube-splash-logo"><Play size={13} fill="currentColor" /></span>
-        <span>YouTube TV</span>
-        <span className="youtube-splash-index">01 / 01</span>
+        <span>TV / 01</span>
+        <span className="youtube-splash-index">AURA CAST</span>
       </div>
 
-      <section className="youtube-splash-content" aria-label="YouTube splash screen">
-        <div className="youtube-splash-kicker"><span /> Curated for the big screen</div>
-        <h1>Watch what<br /><em>moves</em> you.</h1>
-        <blockquote>“{quote}”</blockquote>
-        <p className="youtube-splash-byline">— Pranav</p>
-        <button className="youtube-splash-enter" type="button" onClick={(event) => { event.stopPropagation(); enterYouTube(); }}>
-          <span className="youtube-splash-enter-icon"><Play size={15} fill="currentColor" /></span>
-          <span>Enter YouTube TV</span>
-          <ArrowUpRight size={17} />
+      <section className="youtube-logo-stage" aria-label="YouTube by pranav splash screen">
+        <div className="youtube-big-mark">
+          <span className="youtube-big-mark-shape"><Play size={clampIconSize()} fill="currentColor" /></span>
+          <span className="youtube-big-mark-wordmark">
+            {logoLetters.map((letter, index) => <i key={`${letter}-${index}`} style={{ "--logo-index": index } as CSSProperties}>{letter}</i>)}
+          </span>
+        </div>
+        <div className="youtube-by-pranav"><span /> by pranav <span /></div>
+        <p className="youtube-logo-caption">Your screen. Your next watch.</p>
+        <button className="youtube-splash-enter youtube-logo-enter" type="button" onClick={(event) => { event.stopPropagation(); enterYouTube(); }}>
+          <span>Enter YouTube TV</span><ArrowUpRight size={16} />
         </button>
       </section>
 
-      <div className="youtube-splash-footer">
-        <span>Personalized. Live. Yours.</span>
+      <div className="youtube-splash-footer youtube-logo-footer">
+        <span>Loading your viewing room</span>
         <span className="youtube-splash-progress"><i /></span>
-        <span>Entering in 5 seconds</span>
+        <span>Tap to enter</span>
       </div>
     </main>
   );
+}
+
+function clampIconSize() {
+  return typeof window !== "undefined" && window.innerWidth < 600 ? 27 : 42;
 }

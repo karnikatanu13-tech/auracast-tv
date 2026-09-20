@@ -1494,6 +1494,30 @@ h1 span { color: var(--lime); }
 @media (max-width:700px) { .youtube-splash { padding:24px; } .youtube-splash-content { padding:5vh 0 8vh; } .youtube-splash h1 { font-size:clamp(58px,17vw,110px); } .youtube-splash blockquote { margin-top:30px; font-size:18px; } .youtube-splash-footer span:first-child { display:none; } .youtube-splash-progress { width:34vw; } }
 @media (prefers-reduced-motion:reduce) { .youtube-splash *, .youtube-splash::before { animation:none !important; transition:none !important; } .youtube-splash-kicker,.youtube-splash h1,.youtube-splash blockquote,.youtube-splash-byline,.youtube-splash-enter { opacity:1; transform:none; } }
 
+/* Focused YouTube logo reveal */
+.youtube-logo-splash { align-items:stretch; background:radial-gradient(circle at 50% 48%,#191919 0%,#080808 38%,#000 78%); }
+.youtube-logo-stage { position:relative; z-index:2; display:flex; flex-direction:column; align-items:center; justify-content:center; flex:1; padding:5vh 0 8vh; text-align:center; }
+.youtube-big-mark { display:flex; align-items:center; gap:clamp(14px,2vw,30px); color:#fff; transform:translateY(22px) scale(.92); opacity:0; transition:opacity 1s var(--ease) .25s, transform 1.15s var(--ease) .25s; }
+.youtube-big-mark-shape { display:inline-flex; align-items:center; justify-content:center; width:clamp(84px,12vw,156px); height:clamp(60px,8.5vw,106px); color:#fff; background:#f00; border-radius:clamp(16px,2vw,28px); box-shadow:0 0 0 1px rgba(255,255,255,.12),0 20px 80px rgba(255,0,0,.32); animation:youtube-mark-pulse 2.8s ease-in-out infinite; }
+.youtube-big-mark-wordmark { display:flex; align-items:baseline; font-size:clamp(54px,10vw,148px); line-height:.85; font-weight:650; letter-spacing:-.11em; }
+.youtube-big-mark-wordmark i { display:inline-block; font-style:normal; opacity:0; transform:translateY(28px) scale(.84); filter:blur(10px); }
+.youtube-splash.is-ready .youtube-big-mark { opacity:1; transform:translateY(0) scale(1); }
+.youtube-splash.is-ready .youtube-big-mark-wordmark i { animation:youtube-logo-letter .7s var(--ease) forwards; animation-delay:calc(.42s + (var(--logo-index) * .09s)); }
+.youtube-by-pranav { display:flex; align-items:center; gap:12px; margin-top:clamp(28px,4vw,48px); color:#ff4545; font-size:clamp(11px,1.2vw,15px); letter-spacing:.32em; text-transform:lowercase; opacity:0; transform:translateY(12px); transition:opacity .8s ease 1.2s,transform .8s var(--ease) 1.2s; }
+.youtube-by-pranav span { width:clamp(24px,4vw,58px); height:1px; background:rgba(255,69,69,.75); }
+.youtube-splash.is-ready .youtube-by-pranav { opacity:1; transform:translateY(0); }
+.youtube-logo-caption { margin:18px 0 0; color:rgba(255,255,255,.42); font-size:12px; letter-spacing:.12em; opacity:0; transform:translateY(10px); transition:opacity .7s ease 1.45s,transform .7s var(--ease) 1.45s; }
+.youtube-splash.is-ready .youtube-logo-caption { opacity:1; transform:translateY(0); }
+.youtube-logo-enter { margin-top:32px; opacity:0; transform:translateY(12px); }
+.youtube-splash.is-ready .youtube-logo-enter { opacity:1; transform:translateY(0); }
+.youtube-logo-footer { width:100%; }
+.youtube-logo-halo { position:absolute; left:50%; top:50%; z-index:-1; border:1px solid rgba(255,0,0,.12); border-radius:50%; transform:translate(-50%,-50%); pointer-events:none; }
+.halo-one { width:min(70vw,900px); aspect-ratio:1; animation:youtube-halo-spin 26s linear infinite; }
+.halo-two { width:min(44vw,570px); aspect-ratio:1; border-color:rgba(255,255,255,.1); animation:youtube-halo-spin 17s linear infinite reverse; }
+@keyframes youtube-logo-letter { to { opacity:1; transform:translateY(0) scale(1); filter:blur(0); } }
+@keyframes youtube-mark-pulse { 0%,100% { box-shadow:0 0 0 1px rgba(255,255,255,.12),0 20px 80px rgba(255,0,0,.28); } 50% { box-shadow:0 0 0 1px rgba(255,255,255,.2),0 20px 110px rgba(255,0,0,.5); } }
+@keyframes youtube-halo-spin { to { transform:translate(-50%,-50%) rotate(360deg); } }
+@media (max-width:700px) { .youtube-logo-stage { padding-bottom:13vh; } .youtube-big-mark { flex-direction:column; gap:25px; } .youtube-big-mark-wordmark { font-size:clamp(58px,18vw,104px); } .youtube-logo-caption { font-size:10px; } .youtube-logo-footer span:first-child { display:none; } }
 
 
 
