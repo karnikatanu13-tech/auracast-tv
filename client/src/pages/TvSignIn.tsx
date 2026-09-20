@@ -57,8 +57,6 @@ function formatDate(date: Date) {
   return new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long" }).format(date);
 }
 
-type LayerClass = "layer-active" | "layer-inactive" | "layer-swiping-up-in" | "layer-swiping-up-out";
-
 export default function TvSignIn() {
   const [wallpapers, setWallpapers] = useState<string[]>(localWallpapers);
 
@@ -75,18 +73,15 @@ export default function TvSignIn() {
   const wallpapersRef = useRef(wallpapers);
   wallpapersRef.current = wallpapers;
 
-  // Dual-buffer persistent layers with vertical swipe-up animation states
+  // Dual-buffer persistent layers with smooth fade crossfade
   const [layerA, setLayerA] = useState(playlist[0] || localWallpapers[0]);
   const [layerB, setLayerB] = useState(playlist[1 % playlist.length] || localWallpapers[1]);
-  const [layerAClass, setLayerAClass] = useState<LayerClass>("layer-active");
-  const [layerBClass, setLayerBClass] = useState<LayerClass>("layer-inactive");
-  const [activeBuffer, setActiveBuffer] = useState<"A" | "B">("A");
+  const [activeLayer, setActiveLayer] = useState<"A" | "B">("A");
 
-  const activeBufferRef = useRef(activeBuffer);
-  activeBufferRef.current = activeBuffer;
+  const activeLayerRef = useRef(activeLayer);
+  activeLayerRef.current = activeLayer;
 
   const isTransitioningRef = useRef(false);
-  const timerRef = useRef<number | null>(null);
 
   const [clock, setClock] = useState(() => new Date());
   const [weather, setWeather] = useState<{ temperature: number; code: number } | null>(null);
@@ -142,7 +137,7 @@ export default function TvSignIn() {
     return playlistRef.current[nextIdx];
   };
 
-  // 4. Glitch-free vertical swipe-up transition engine
+  // 4. Glitch-free dual-buffer smooth fade transition engine
   const transitionToNext = async () => {
     if (isTransitioningRef.current) return;
     isTransitioningRef.current = true;
@@ -153,7 +148,7 @@ export default function TvSignIn() {
       return;
     }
 
-    // Preload and decode in memory before animating
+    // Preload & decode in memory BEFORE changing visible layer
     const preloadImg = new Image();
     preloadImg.src = nextSrc;
     try {
@@ -169,88 +164,59 @@ export default function TvSignIn() {
       // Graceful fallback
     }
 
-    const currentActive = activeBufferRef.current;
+    // Update hidden layer while opacity is 0, then smoothly flip activeLayer
+    const currentActive = activeLayerRef.current;
     if (currentActive === "A") {
-      // Prepare Buffer B offscreen below
       setLayerB(nextSrc);
-      setLayerBClass("layer-inactive");
-
       requestAnimationFrame(() => {
-        setLayerAClass("layer-swiping-up-out");
-        setLayerBClass("layer-swiping-up-in");
-        activeBufferRef.current = "B";
-        setActiveBuffer("B");
-
+        setActiveLayer("B");
+        activeLayerRef.current = "B";
         setTimeout(() => {
-          setLayerBClass("layer-active");
-          setLayerAClass("layer-inactive");
           isTransitioningRef.current = false;
-        }, 1150);
+        }, 1800);
       });
     } else {
-      // Prepare Buffer A offscreen below
       setLayerA(nextSrc);
-      setLayerAClass("layer-inactive");
-
       requestAnimationFrame(() => {
-        setLayerBClass("layer-swiping-up-out");
-        setLayerAClass("layer-swiping-up-in");
-        activeBufferRef.current = "A";
-        setActiveBuffer("A");
-
+        setActiveLayer("A");
+        activeLayerRef.current = "A";
         setTimeout(() => {
-          setLayerAClass("layer-active");
-          setLayerBClass("layer-inactive");
           isTransitioningRef.current = false;
-        }, 1150);
+        }, 1800);
       });
     }
   };
 
-  const resetTimer = () => {
-    if (timerRef.current) window.clearInterval(timerRef.current);
-    timerRef.current = window.setInterval(transitionToNext, 6000);
-  };
-
-  // User manual trigger (click anywhere, swipe up, or press key)
-  const handleUserTrigger = () => {
-    transitionToNext();
-    resetTimer();
-  };
-
   // Auto-advance loop timer
   useEffect(() => {
-    resetTimer();
-    return () => {
-      if (timerRef.current) window.clearInterval(timerRef.current);
-    };
+    const interval = window.setInterval(transitionToNext, 6000);
+    return () => window.clearInterval(interval);
   }, []);
 
-  // Keyboard navigation
+  // Click anywhere to open home.html
+  const handleOpenHome = () => {
+    // If running in TV iframe overlay, notify TV application
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: "close_screensaver" }, "*");
+      }
+    } catch {}
+
+    // Navigate directly to home.html
+    window.location.assign("/home.html");
+  };
+
+  // Keyboard navigation (Enter / Space / Escape opens Home)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (["Space", "Enter", "ArrowUp", "ArrowDown", "ArrowRight"].includes(e.code)) {
+      if (["Space", "Enter", "Escape", "Backspace"].includes(e.code)) {
         e.preventDefault();
-        handleUserTrigger();
+        handleOpenHome();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
-
-  // Touch swipe-up detection
-  const touchStartYRef = useRef<number | null>(null);
-  const handleTouchStart = (e: React.TouchEvent) => {
-    touchStartYRef.current = e.touches[0].clientY;
-  };
-  const handleTouchEnd = (e: React.TouchEvent) => {
-    if (touchStartYRef.current === null) return;
-    const deltaY = touchStartYRef.current - e.changedTouches[0].clientY;
-    if (deltaY > 30) {
-      handleUserTrigger();
-    }
-    touchStartYRef.current = null;
-  };
 
   // 5. Live Clock (Rewa IST)
   useEffect(() => {
@@ -291,19 +257,17 @@ export default function TvSignIn() {
   return (
     <main
       className="tv-page ambient-page"
-      onClick={handleUserTrigger}
-      onTouchStart={handleTouchStart}
-      onTouchEnd={handleTouchEnd}
+      onClick={handleOpenHome}
       style={{ cursor: "pointer" }}
     >
-      {/* Permanent Dual-Buffer Wallpaper Layers with Swipe-Up Transition */}
+      {/* Permanent Dual-Buffer Wallpaper Layers with Glitch-Free Fade Transition */}
       <div
-        className={`tv-wallpaper ${layerAClass}`}
+        className={`tv-wallpaper ${activeLayer === "A" ? "is-active" : "is-inactive"}`}
         style={{ backgroundImage: `url("${layerA}")` }}
         aria-hidden="true"
       />
       <div
-        className={`tv-wallpaper ${layerBClass}`}
+        className={`tv-wallpaper ${activeLayer === "B" ? "is-active" : "is-inactive"}`}
         style={{ backgroundImage: `url("${layerB}")` }}
         aria-hidden="true"
       />
@@ -349,9 +313,10 @@ export default function TvSignIn() {
         </div>
         <div className="ambient-tap-hint">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-            <polyline points="18 15 12 9 6 15" />
+            <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+            <polyline points="9 22 9 12 15 12 15 22"/>
           </svg>
-          <span>Click anywhere to advance · {playlistIndex + 1}/{playlist.length}</span>
+          <span>Click anywhere to open Home</span>
         </div>
       </section>
     </main>
