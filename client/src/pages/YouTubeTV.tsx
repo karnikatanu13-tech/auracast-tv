@@ -1044,6 +1044,30 @@ export default function YouTubeTV() {
     setShowControls(true);
   };
 
+  const openInYouTubeApp = (videoId: string) => {
+    if (!videoId) return;
+    const webUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
+    const intentUrl = `intent://www.youtube.com/watch?v=${encodeURIComponent(videoId)}#Intent;scheme=https;package=com.google.android.youtube.tv;end`;
+    window.location.href = intentUrl;
+    window.setTimeout(() => {
+      if (document.visibilityState === "visible") window.location.href = webUrl;
+    }, 900);
+  };
+
+  const watchRecordToVideo = (record: WatchRecord): YtVideo => ({
+    id: record.id,
+    title: record.title,
+    channelTitle: record.channelTitle,
+    channelId: record.channelId,
+    channelAvatar: record.channelAvatar,
+    thumbnail: record.thumbnail,
+    duration: record.duration,
+    views: record.views,
+    timeAgo: record.timeAgo,
+    isLive: record.isLive,
+    watchPercent: Math.min(100, Math.round((record.watchedSeconds / (record.durationSeconds || 300)) * 100)),
+  });
+
   const playNextVideo = () => {
     if (playingVideo && currentSessionWatchSec > 0) {
       syncWatchRecord(playingVideo, currentSessionWatchSec);
@@ -1647,6 +1671,39 @@ export default function YouTubeTV() {
                   </div>
                 </button>
               ))}
+            </div>
+            <div className="yt-tv-divider" />
+          </section>
+        )}
+
+        {activeNav === "Home" && watchRecords.length > 0 && (
+          <section className="yt-tv-section yt-tv-continue-section">
+            <div className="yt-tv-section-head">
+              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                <History size={18} />
+                <h2>Continue Watching</h2>
+                <span className="yt-tv-ai-tag">{watchRecords.length} saved</span>
+              </div>
+              <button type="button" onClick={() => setActiveNav("History")}>Full History <span>›</span></button>
+            </div>
+            <div className="yt-tv-card-row">
+              {watchRecords.slice(0, 6).map((record) => {
+                const video = watchRecordToVideo(record);
+                const watchPct = Math.min(100, Math.round((record.watchedSeconds / (record.durationSeconds || 300)) * 100));
+                return (
+                  <button key={record.id + "-continue"} type="button" className="yt-tv-card" onClick={() => playVideo(video, watchRecords.map(watchRecordToVideo))}>
+                    <div className="yt-tv-thumb" style={{ backgroundImage: `url("${record.thumbnail}")` }}>
+                      <span className="yt-tv-thumb-play"><Play size={16} fill="currentColor" /></span>
+                      <span className="yt-tv-duration-badge">{record.duration || "Continue"}</span>
+                      <div className="yt-tv-watch-line" style={{ "--watch-pct": `${Math.max(8, watchPct)}%` } as React.CSSProperties} />
+                    </div>
+                    <div className="yt-tv-card-meta">
+                      <div className="yt-tv-avatar-circle">{record.channelTitle?.[0]?.toUpperCase() || "Y"}</div>
+                      <div className="yt-tv-meta-body"><h3 className="yt-tv-video-title">{record.title}</h3><div className="yt-tv-channel-name">{record.channelTitle}</div><div className="yt-tv-meta-details"><span className="yt-tv-views">{watchPct}% watched</span></div></div>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
             <div className="yt-tv-divider" />
           </section>
@@ -2429,6 +2486,15 @@ export default function YouTubeTV() {
                     title="Miniplayer (M)"
                   >
                     <Minimize2 size={15} /> Miniplayer
+                  </button>
+
+                  <button
+                    type="button"
+                    className="yt-tv-ctrl-btn primary"
+                    onClick={() => openInYouTubeApp(playingVideo.id)}
+                    title="Open in the YouTube TV app"
+                  >
+                    <Play size={15} fill="currentColor" /> Open in YouTube
                   </button>
 
                   <button
