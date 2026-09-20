@@ -1,25 +1,55 @@
 /**
  * YouTube Data API v3 Client & Personal Library State Engine
- * Seamlessly coordinates between live YouTube Data API v3 and local cached data.
+ *
+ * Pure-live client: every video, search result, detail, and comment
+ * is fetched from YouTube Data API v3 via the `/api/yt/*` server proxy.
+ * No hardcoded video catalog. Empty array / null on API failure —
+ * the UI renders the error state instead of fake offline videos.
  */
 
-import { FALLBACK_VIDEOS, TOPICS } from './yt-fallback-data.js';
+import { CATEGORY_QUERIES, TOPICS } from './yt-fallback-data.js';
+
+export { TOPICS };
+
+// Single source of truth for the default key. User override via
+// Settings modal or server yt-config.json takes precedence at runtime,
+// but this hardcoded key is always the fallback so the app works OOTB.
+export const HARDCODED_YOUTUBE_API_KEY = 'AIzaSyBTbhX6g1vHrrXxfXvnICet7deUeH2eN98';
 
 export class YouTubeService {
   constructor() {
-    this.apiKey = localStorage.getItem('aura_yt_api_key') || 'AIzaSyAzYaKi9EuCEilolzQfWwr9hu5JRfAcJfQ';
+    let stored = '';
+    try {
+      stored = localStorage.getItem('aura_yt_api_key') || '';
+    } catch {
+      stored = '';
+    }
+    this.apiKey = (stored || '').trim() || HARDCODED_YOUTUBE_API_KEY;
     this.useLiveApi = Boolean(this.apiKey);
   }
 
   setApiKey(key) {
-    this.apiKey = (key || '').trim();
-    if (this.apiKey) {
-      localStorage.setItem('aura_yt_api_key', this.apiKey);
-      this.useLiveApi = true;
-    } else {
-      localStorage.removeItem('aura_yt_api_key');
-      this.useLiveApi = false;
+    this.apiKey = (key || '').trim() || HARDCODED_YOUTUBE_API_KEY;
+    try {
+      if (key && key.trim()) {
+        localStorage.setItem('aura_yt_api_key', this.apiKey);
+      } else {
+        localStorage.removeItem('aura_yt_api_key');
+        // Clearing restores the hardcoded default, live mode stays on.
+        this.apiKey = HARDCODED_YOUTUBE_API_KEY;
+      }
+    } catch {
+      // storage unavailable (private mode) — keep in-memory key
     }
+    this.useLiveApi = Boolean(this.apiKey);
+  }
+
+  resetToDefaultKey() {
+    try {
+      localStorage.removeItem('aura_yt_api_key');
+    } catch {}
+    this.apiKey = HARDCODED_YOUTUBE_API_KEY;
+    this.useLiveApi = true;
   }
 
   getApiKey() {
@@ -27,212 +57,200 @@ export class YouTubeService {
   }
 
   /**
-   * Fetch most popular or categorized videos
+   * Fetch most popular or categorized videos — live only.
    */
   async getVideos(category = 'all', maxResults = 24) {
-    if (this.useLiveApi) {
+    if (!this.useLiveApi || !this.apiKey) return [];
+
+    const norm = (category || 'all').toLowerCase();
+
+    // Generic feed → mostPopular chart (fast, quota-cheap)
+    if (norm === 'all' || norm === 'trending') {
       try {
-        const url = `/api/yt/videos?category=${encodeURIComponent(category)}&maxResults=${maxResults}&key=${encodeURIComponent(this.apiKey)}`;
+        const url = `/api/yt/videos?category=${encodeURIComponent(norm)}&maxResults=${maxResults}&key=${encodeURIComponent(this.apiKey)}`;
         const res = await fetch(url);
         if (res.ok) {
           const data = await res.json();
           if (data && data.items && data.items.length > 0) {
-            return this.transformApiVideos(data.items);
+            return this.transformApiVideos(data.items, norm);
           }
+        } else {
+          console.warn('[YouTubeService] getVideos HTTP', res.status);
         }
       } catch (err) {
-        console.warn('[YouTubeService] Live API fetch failed, falling back to local dataset:', err);
+        console.warn('[YouTubeService] Live API fetch failed:', err);
       }
+      return [];
     }
 
-    // Fallback data filtering
-    if (category === 'all') {
-      return [...FALLBACK_VIDEOS];
+    // Topic feed → live search with the topic's query, then hydrate
+    const query = CATEGORY_QUERIES[norm] || norm;
+    try {
+      const searchUrl = `/api/yt/search?q=${encodeURIComponent(query)}&type=video,channel&filter=all&key=${encodeURIComponent(this.apiKey)}`;
+      const res = await fetch(searchUrl);
+      if (!res.ok) {
+        console.warn('[YouTubeService] category search HTTP', res.status);
+        return [];
+      }
+      const data = await res.json();
+      const items = (data && data.items) || [];
+      if (items.length === 0) return [];
+      return this.transformApiSearchResults(items, norm);
+    } catch (err) {
+      console.warn('[YouTubeService] Live category fetch failed:', err);
+      return [];
     }
-    const filtered = FALLBACK_VIDEOS.filter(v => v.category === category);
-    return filtered.length > 0 ? filtered : FALLBACK_VIDEOS;
   }
 
   /**
-   * Search YouTube videos & channels with filters
+   * Search YouTube videos & channels — live only.
    */
   async search(query, filter = 'all') {
-    const q = (query || '').trim().toLowerCase();
+    const q = (query || '').trim();
     if (!q) return this.getVideos('all');
+    if (!this.useLiveApi || !this.apiKey) return [];
 
-    if (this.useLiveApi) {
-      try {
-        const url = `/api/yt/search?q=${encodeURIComponent(q)}&type=video,channel&filter=${filter}&key=${encodeURIComponent(this.apiKey)}`;
-        const res = await fetch(url);
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data.items && data.items.length > 0) {
-            return this.transformApiSearchResults(data.items);
-          }
-        }
-      } catch (err) {
-        console.warn('[YouTubeService] Live API search failed, falling back:', err);
+    try {
+      const url = `/api/yt/search?q=${encodeURIComponent(q)}&type=video,channel&filter=${encodeURIComponent(filter)}&key=${encodeURIComponent(this.apiKey)}`;
+      const res = await fetch(url);
+      if (!res.ok) {
+        console.warn('[YouTubeService] search HTTP', res.status);
+        return [];
       }
+      const data = await res.json();
+      const items = (data && data.items) || [];
+      if (items.length === 0) return [];
+      return this.transformApiSearchResults(items, 'search');
+    } catch (err) {
+      console.warn('[YouTubeService] Live API search failed:', err);
+      return [];
     }
-
-    // High quality local search match
-    return FALLBACK_VIDEOS.filter(v => {
-      const matchTitle = v.title.toLowerCase().includes(q);
-      const matchChannel = v.channelTitle.toLowerCase().includes(q);
-      const matchTags = (v.tags || []).some(t => t.toLowerCase().includes(q));
-      const matchDesc = (v.description || '').toLowerCase().includes(q);
-      return matchTitle || matchChannel || matchTags || matchDesc;
-    });
   }
 
   /**
-   * Fetch details for a specific video
+   * Fetch details for a specific video — live only, null when unavailable.
    */
   async getVideoDetails(videoId) {
-    if (this.useLiveApi) {
-      try {
-        const url = `/api/yt/videos?id=${encodeURIComponent(videoId)}&key=${encodeURIComponent(this.apiKey)}`;
-        const res = await fetch(url);
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data.items && data.items[0]) {
-            const transformed = this.transformApiVideos(data.items);
-            return transformed[0];
-          }
+    if (!videoId || !this.useLiveApi || !this.apiKey) return null;
+    try {
+      const url = `/api/yt/videos?id=${encodeURIComponent(videoId)}&key=${encodeURIComponent(this.apiKey)}`;
+      const res = await fetch(url);
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.items && data.items[0]) {
+          const transformed = this.transformApiVideos(data.items, 'detail');
+          return transformed[0] || null;
         }
-      } catch (err) {
-        console.warn('[YouTubeService] Live details failed:', err);
       }
+    } catch (err) {
+      console.warn('[YouTubeService] Live details failed:', err);
     }
-
-    const local = FALLBACK_VIDEOS.find(v => v.id === videoId);
-    if (local) return local;
-
-    // Default synthetic structure for arbitrary video IDs
-    return {
-      id: videoId,
-      title: 'YouTube Video',
-      channelTitle: 'YouTube Creator',
-      channelId: 'UC_creator',
-      channelAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=120&auto=format&fit=crop&q=80',
-      subscribers: '1M subscribers',
-      thumbnail: `https://img.youtube.com/vi/${videoId}/maxresdefault.jpg`,
-      backdrop: `https://img.youtube.com/vi/${videoId}/maxresdefault.jpg`,
-      duration: '10:00',
-      durationSec: 600,
-      viewCount: '1.2M views',
-      likeCount: '85K',
-      publishedAt: 'Recently uploaded',
-      category: 'trending',
-      is4K: true,
-      description: 'Watch this video on YouTube TV.',
-      comments: [
-        { author: "Viewer", avatar: "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=80&auto=format&fit=crop&q=80", time: "1 day ago", likes: "12", text: "Great video!" }
-      ]
-    };
+    return null;
   }
 
   /**
-   * Fetch comments for video
+   * Fetch comments for video — live only, [] when unavailable.
    */
   async getComments(videoId) {
-    if (this.useLiveApi) {
-      try {
-        const url = `/api/yt/comments?videoId=${encodeURIComponent(videoId)}&key=${encodeURIComponent(this.apiKey)}`;
-        const res = await fetch(url);
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data.items) {
-            return data.items.map(item => {
-              const top = item.snippet?.topLevelComment?.snippet || {};
-              return {
-                author: top.authorDisplayName || 'Anonymous',
-                avatar: top.authorProfileImageUrl || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=80&auto=format&fit=crop&q=80',
-                time: this.formatRelativeTime(top.publishedAt),
-                likes: this.formatCount(top.likeCount || 0),
-                text: top.textDisplay || ''
-              };
-            });
-          }
-        }
-      } catch (err) {
-        console.warn('[YouTubeService] Live comments failed, falling back:', err);
+    if (!videoId || !this.useLiveApi || !this.apiKey) return [];
+    try {
+      const url = `/api/yt/comments?videoId=${encodeURIComponent(videoId)}&key=${encodeURIComponent(this.apiKey)}`;
+      const res = await fetch(url);
+      if (!res.ok) return [];
+      const data = await res.json();
+      if (data && data.items) {
+        return data.items.map(item => {
+          const top = item.snippet?.topLevelComment?.snippet || {};
+          return {
+            author: top.authorDisplayName || 'Anonymous',
+            avatar: top.authorProfileImageUrl || '',
+            time: this.formatRelativeTime(top.publishedAt),
+            likes: this.formatCount(top.likeCount || 0),
+            text: top.textDisplay || ''
+          };
+        }).filter(c => c.text);
       }
+    } catch (err) {
+      console.warn('[YouTubeService] Live comments failed:', err);
     }
-
-    const local = FALLBACK_VIDEOS.find(v => v.id === videoId);
-    return local && local.comments ? local.comments : [
-      { author: "CinemaFan", avatar: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=80&auto=format&fit=crop&q=80", time: "2 hours ago", likes: "142", text: "Incredible quality on TV! Audio mixing is pristine." },
-      { author: "PixelLover", avatar: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=80&auto=format&fit=crop&q=80", time: "5 hours ago", likes: "59", text: "Watching this via AuraCast TV living room player. Smooth 60fps." }
-    ];
+    return [];
   }
 
-  // --- Data Transformers ---
+  // --- Data Transformers (live items only, no synthetic fallbacks) ---
 
-  transformApiVideos(items) {
-    return items.map(item => {
-      const id = typeof item.id === 'string' ? item.id : (item.id?.videoId || item.id?.channelId || 'aqz-KE-bpKQ');
-      const snip = item.snippet || {};
-      const stats = item.statistics || {};
-      const cd = item.contentDetails || {};
+  transformApiVideos(items, category = 'trending') {
+    return (items || [])
+      .map(item => {
+        const rawId = typeof item.id === 'string' ? item.id : (item.id?.videoId || '');
+        if (!rawId || rawId.length < 5) return null;
+        const snip = item.snippet || {};
+        const stats = item.statistics || {};
+        const cd = item.contentDetails || {};
 
-      const thumb = snip.thumbnails?.maxres?.url || snip.thumbnails?.high?.url || snip.thumbnails?.medium?.url || `https://img.youtube.com/vi/${id}/hqdefault.jpg`;
-      const durationSec = this.parseDuration(cd.duration || 'PT10M');
+        const thumb = snip.thumbnails?.maxres?.url || snip.thumbnails?.high?.url || snip.thumbnails?.medium?.url || `https://img.youtube.com/vi/${rawId}/hqdefault.jpg`;
+        const durationSec = this.parseDuration(cd.duration || '');
 
-      return {
-        id,
-        title: snip.title || 'Untitled Video',
-        channelTitle: snip.channelTitle || 'Creator',
-        channelId: snip.channelId || '',
-        channelAvatar: snip.thumbnails?.default?.url || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=80&auto=format&fit=crop&q=80',
-        subscribers: 'Verified Channel',
-        thumbnail: thumb,
-        backdrop: thumb,
-        duration: this.formatDuration(durationSec),
-        durationSec,
-        viewCount: this.formatCount(stats.viewCount || 150000) + ' views',
-        likeCount: this.formatCount(stats.likeCount || 5400),
-        publishedAt: this.formatRelativeTime(snip.publishedAt),
-        category: 'trending',
-        is4K: cd.definition === 'hd',
-        description: snip.description || '',
-        tags: snip.tags || []
-      };
-    });
+        return {
+          id: rawId,
+          title: snip.title || 'Untitled Video',
+          channelTitle: snip.channelTitle || 'Unknown Channel',
+          channelId: snip.channelId || '',
+          // Channel avatars need a separate channels.list call; derive a
+          // per-video placeholder from the video thumbnail instead of a
+          // hardcoded stock photo so every avatar tracks its own video.
+          channelAvatar: `https://img.youtube.com/vi/${rawId}/default.jpg`,
+          subscribers: stats.subscriberCount ? this.formatCount(stats.subscriberCount) + ' subscribers' : 'Verified Channel',
+          thumbnail: thumb,
+          backdrop: thumb,
+          duration: durationSec > 0 ? this.formatDuration(durationSec) : 'HD',
+          durationSec,
+          viewCount: stats.viewCount ? this.formatCount(stats.viewCount) + ' views' : 'Popular',
+          likeCount: this.formatCount(stats.likeCount || 0),
+          publishedAt: this.formatRelativeTime(snip.publishedAt),
+          category,
+          is4K: cd.definition === 'hd',
+          description: snip.description || '',
+          tags: snip.tags || []
+        };
+      })
+      .filter(Boolean);
   }
 
-  transformApiSearchResults(items) {
-    return items.map(item => {
-      const id = item.id?.videoId || (typeof item.id === 'string' ? item.id : 'aqz-KE-bpKQ');
-      const snip = item.snippet || {};
-      const thumb = snip.thumbnails?.high?.url || snip.thumbnails?.medium?.url || `https://img.youtube.com/vi/${id}/hqdefault.jpg`;
+  transformApiSearchResults(items, category = 'search') {
+    return (items || [])
+      .map(item => {
+        const rawId = item.id?.videoId || (typeof item.id === 'string' ? item.id : '');
+        if (!rawId || rawId.length < 5) return null;
+        const snip = item.snippet || {};
+        const thumb = snip.thumbnails?.high?.url || snip.thumbnails?.medium?.url || `https://img.youtube.com/vi/${rawId}/hqdefault.jpg`;
 
-      return {
-        id,
-        title: snip.title || 'Search Result',
-        channelTitle: snip.channelTitle || 'Channel',
-        channelId: snip.channelId || '',
-        channelAvatar: snip.thumbnails?.default?.url || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=80&auto=format&fit=crop&q=80',
-        subscribers: '1M+ subscribers',
-        thumbnail: thumb,
-        backdrop: thumb,
-        duration: 'HD',
-        durationSec: 300,
-        viewCount: 'Popular',
-        likeCount: '10K',
-        publishedAt: this.formatRelativeTime(snip.publishedAt),
-        category: 'search',
-        is4K: true,
-        description: snip.description || '',
-        tags: []
-      };
-    });
+        return {
+          id: rawId,
+          title: snip.title || 'Search Result',
+          channelTitle: snip.channelTitle || 'Unknown Channel',
+          channelId: snip.channelId || '',
+          channelAvatar: `https://img.youtube.com/vi/${rawId}/default.jpg`,
+          subscribers: 'Verified Channel',
+          thumbnail: thumb,
+          backdrop: thumb,
+          duration: 'HD',
+          durationSec: 0,
+          viewCount: 'Popular',
+          likeCount: '',
+          publishedAt: this.formatRelativeTime(snip.publishedAt),
+          category,
+          is4K: false,
+          description: snip.description || '',
+          tags: []
+        };
+      })
+      .filter(Boolean);
   }
 
   parseDuration(iso) {
-    if (!iso) return 600;
+    if (!iso) return 0;
     const match = iso.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
-    if (!match) return 600;
+    if (!match) return 0;
     const hours = parseInt(match[1] || '0', 10);
     const mins = parseInt(match[2] || '0', 10);
     const secs = parseInt(match[3] || '0', 10);
@@ -262,6 +280,7 @@ export class YouTubeService {
     if (!dateStr) return 'Recently';
     const date = new Date(dateStr);
     const diff = (Date.now() - date.getTime()) / 1000;
+    if (Number.isNaN(diff) || diff < 0) return 'Recently';
     if (diff < 3600) return `${Math.max(1, Math.floor(diff / 60))}m ago`;
     if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
     if (diff < 2592000) return `${Math.floor(diff / 86400)}d ago`;
@@ -272,6 +291,7 @@ export class YouTubeService {
 
 /**
  * Personal TV Library Manager (History, Watch Later, Liked, Subscriptions)
+ * Stores only the user's own activity — never a hardcoded catalog.
  */
 export class PersonalLibrary {
   constructor() {
@@ -299,6 +319,7 @@ export class PersonalLibrary {
   }
 
   addToHistory(video, resumeTime = 0) {
+    if (!video || !video.id) return;
     let list = this.getHistory().filter(v => v.id !== video.id);
     list.unshift({ ...video, resumeTime, watchedAt: Date.now() });
     if (list.length > 50) list = list.slice(0, 50);
@@ -319,6 +340,7 @@ export class PersonalLibrary {
   }
 
   toggleWatchLater(video) {
+    if (!video || !video.id) return false;
     let list = this.getWatchLater();
     const exists = list.some(v => v.id === video.id);
     if (exists) {
@@ -340,6 +362,7 @@ export class PersonalLibrary {
   }
 
   toggleLiked(video) {
+    if (!video || !video.id) return false;
     let list = this.getLiked();
     const exists = list.some(v => v.id === video.id);
     if (exists) {
@@ -361,6 +384,7 @@ export class PersonalLibrary {
   }
 
   toggleSubscription(channelTitle, channelAvatar = '') {
+    if (!channelTitle) return false;
     let list = this.getSubscriptions();
     const exists = list.some(s => s.channelTitle === channelTitle);
     if (exists) {

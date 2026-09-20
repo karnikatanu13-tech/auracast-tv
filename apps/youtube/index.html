@@ -108,24 +108,23 @@
         <section class="yt-view active" id="view-home">
           <!-- Featured Hero Billboard -->
           <div class="yt-hero-billboard" id="home-hero">
-            <img class="hero-backdrop-img" id="hero-img" src="https://img.youtube.com/vi/aqz-KE-bpKQ/maxresdefault.jpg" alt="Featured Video">
+            <img class="hero-backdrop-img" id="hero-img" src="" alt="Featured Video">
             <div class="hero-overlay-gradient"></div>
             <div class="hero-content">
               <div class="hero-badges-row">
                 <span class="badge-pill yt-featured">FEATURED</span>
-                <span class="badge-pill">4K ULTRA HD</span>
-                <span class="badge-pill">60 FPS</span>
+                <span class="badge-pill">LIVE FROM YOUTUBE</span>
               </div>
-              <h1 class="hero-title" id="hero-title">Big Buck Bunny 4K Ultra HD Cinema Showcase</h1>
+              <h1 class="hero-title" id="hero-title">Loading live feed…</h1>
               <div class="hero-channel-line">
-                <img class="hero-channel-avatar" id="hero-avatar" src="https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=120&auto=format&fit=crop&q=80" alt="Channel">
-                <span id="hero-channel">Blender Studio</span>
+                <img class="hero-channel-avatar" id="hero-avatar" src="" alt="Channel">
+                <span id="hero-channel">Connecting to YouTube Data API v3…</span>
                 <span>•</span>
-                <span id="hero-views">38M views</span>
+                <span id="hero-views"></span>
                 <span>•</span>
-                <span id="hero-date">2 weeks ago</span>
+                <span id="hero-date"></span>
               </div>
-              <p class="hero-desc" id="hero-desc">The classic open-source 4K animation masterwork by the Blender Foundation. Follow a giant rabbit with a heart of gold as he devises brilliant traps against the mischievous forest bullies.</p>
+              <p class="hero-desc" id="hero-desc">Fetching the latest videos live. No cached catalog.</p>
               <div class="hero-actions">
                 <button class="btn-tv primary focusable" data-focusable="true" id="hero-btn-play">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
@@ -499,12 +498,12 @@
         <div class="input-row">
           <p style="font-size: 13px; color: var(--text-muted); line-height: 1.5;">
             • When active, all searches and channels query Google's YouTube Data API v3 directly.<br>
-            • Leave empty to use the curated Ultra HD 4K offline catalog with zero quota consumption.
+            • Leave empty to keep using the default built-in API key.
           </p>
         </div>
         <div class="dialog-actions">
           <button class="btn-tv secondary focusable" data-focusable="true" id="btn-lock-settings">Lock & Close</button>
-          <button class="btn-tv danger focusable" data-focusable="true" id="btn-clear-settings">Reset to Offline</button>
+          <button class="btn-tv danger focusable" data-focusable="true" id="btn-clear-settings">Reset to Default Key</button>
           <button class="btn-tv primary focusable" data-focusable="true" id="btn-save-settings">Save & Lock Key</button>
         </div>
       </div>

@@ -7,6 +7,10 @@
 import { YouTubeService, PersonalLibrary } from './yt-api.js';
 import { SpatialFocusEngine } from '/shared/navigation/spatial.js';
 import { EventTypes, parseMessage, serializeMessage } from '/shared/protocol/protocol.js';
+import { enforceFullscreen } from '/shared/fullscreen/fullscreen.js';
+
+// Project rule: every page opens in fullscreen.
+enforceFullscreen();
 
 class YouTubeTVApp {
   constructor() {
@@ -311,7 +315,7 @@ class YouTubeTVApp {
           if (currentKeyEl) {
             currentKeyEl.textContent = data.hasKey
               ? `🔒 Active: ${data.maskedKey}`
-              : '⚡ No Key Set (Serving Curated 4K Offline Cache)';
+              : '⚡ No Key Set (Live YouTube Data API v3 Required)';
           }
 
           const apiKeyInput = document.getElementById('input-api-key');
@@ -348,7 +352,7 @@ class YouTubeTVApp {
           if (apiKey) {
             this.yt.setApiKey(apiKey);
           } else {
-            this.yt.setApiKey('');
+            this.yt.resetToDefaultKey();
           }
           this.updateApiStatusBadge();
           this.showToast('API Key Securely Saved & Locked!');
@@ -371,9 +375,9 @@ class YouTubeTVApp {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ pin, apiKey: '' })
         });
-        this.yt.setApiKey('');
+        this.yt.resetToDefaultKey();
         this.updateApiStatusBadge();
-        this.showToast('Reset to Curated 4K Offline Cache');
+        this.showToast('Reset to default live API key');
         document.getElementById('modal-settings')?.classList.remove('active');
         this.loadHomeData();
       } catch (err) {
@@ -462,14 +466,12 @@ class YouTubeTVApp {
       this.currentHeroVideo = videos[0];
       this.renderHero(this.currentHeroVideo);
 
-      // Render Recommended Rail
-      this.renderRail('rail-recommended', videos.slice(0, 6));
-
-      // Render Trending Rail
-      this.renderRail('rail-trending', videos.filter(v => v.category === 'trending' || v.category === 'music'));
-
-      // Render Coding Rail
-      this.renderRail('rail-coding', videos.filter(v => v.category === 'coding' || v.category === 'tech'));
+      // Live rails sliced from the mostPopular feed (no local catalog).
+      this.renderRail('rail-recommended', videos.slice(0, 8));
+      this.renderRail('rail-trending', videos.slice(8, 16).length > 0 ? videos.slice(8, 16) : videos.slice(0, 8));
+      this.renderRail('rail-coding', videos.slice(16, 24).length > 0 ? videos.slice(16, 24) : videos.slice(0, 8));
+    } else {
+      this.showToast('Live feed unavailable — check API key / quota');
     }
   }
 
@@ -477,6 +479,8 @@ class YouTubeTVApp {
     const videos = await this.yt.getVideos(topic);
     if (videos.length > 0) {
       this.renderRail('rail-recommended', videos);
+    } else {
+      this.showToast(`No live results for "${topic}" — try another topic`);
     }
   }
 
@@ -503,6 +507,11 @@ class YouTubeTVApp {
     const container = document.getElementById(containerId);
     if (!container) return;
     container.innerHTML = '';
+
+    if (!videos || videos.length === 0) {
+      container.innerHTML = '<p style="color: var(--text-muted); padding: 10px;">Nothing here yet.</p>';
+      return;
+    }
 
     videos.forEach(video => {
       const card = this.createVideoCard(video);
@@ -604,8 +613,8 @@ class YouTubeTVApp {
     if (results.length === 0) {
       resultsGrid.innerHTML = `
         <div style="grid-column: 1 / -1; padding: 40px; text-align: center; color: var(--text-muted);">
-          <h3>No videos found</h3>
-          <p style="margin-top: 8px;">Try searching for "Blender", "React", "Veritasium", or "Music".</p>
+          <h3>No live results found</h3>
+          <p style="margin-top: 8px;">Try a different keyword — results come live from YouTube Data API v3.</p>
         </div>
       `;
       return;
@@ -682,9 +691,13 @@ class YouTubeTVApp {
     if (videosGrid) {
       const allVideos = await this.yt.getVideos('all');
       videosGrid.innerHTML = '';
-      allVideos.slice(0, 8).forEach(v => {
-        videosGrid.appendChild(this.createVideoCard(v));
-      });
+      if (allVideos.length === 0) {
+        videosGrid.innerHTML = '<p style="color: var(--text-muted); padding: 10px;">Live feed unavailable — check API key / quota.</p>';
+      } else {
+        allVideos.slice(0, 8).forEach(v => {
+          videosGrid.appendChild(this.createVideoCard(v));
+        });
+      }
     }
   }
 
@@ -709,9 +722,13 @@ class YouTubeTVApp {
   async loadCategoryView(category, gridId) {
     const grid = document.getElementById(gridId);
     if (!grid) return;
-    grid.innerHTML = '<p style="color: var(--text-muted); padding: 20px;">Loading...</p>';
+    grid.innerHTML = '<p style="color: var(--text-muted); padding: 20px;">Loading live videos...</p>';
     const videos = await this.yt.getVideos(category);
     grid.innerHTML = '';
+    if (videos.length === 0) {
+      grid.innerHTML = '<p style="color: var(--text-muted); padding: 20px;">No live videos — API quota exceeded or key invalid. Check Settings.</p>';
+      return;
+    }
     videos.forEach(v => {
       grid.appendChild(this.createVideoCard(v));
     });
@@ -1067,11 +1084,11 @@ class YouTubeTVApp {
       const hasLiveKey = data.hasKey || Boolean(this.yt.getApiKey());
 
       if (dot) dot.classList.toggle('connected', hasLiveKey);
-      if (label) label.textContent = hasLiveKey ? 'YT DATA v3 LIVE' : 'CURATED 4K CACHE';
+      if (label) label.textContent = hasLiveKey ? 'YT DATA v3 LIVE' : 'LIVE API KEY MISSING';
     } catch {
       const hasKey = Boolean(this.yt.getApiKey());
       if (dot) dot.classList.toggle('connected', hasKey);
-      if (label) label.textContent = hasKey ? 'YT DATA v3 LIVE' : 'CURATED 4K CACHE';
+      if (label) label.textContent = hasKey ? 'YT DATA v3 LIVE' : 'LIVE API KEY MISSING';
     }
   }
 

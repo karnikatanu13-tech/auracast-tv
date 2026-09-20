@@ -5,6 +5,10 @@
 
 import { EventTypes, parseMessage, serializeMessage } from '../../shared/protocol/protocol.js';
 import { SpatialFocusEngine } from '../../shared/navigation/spatial.js';
+import { enforceFullscreen } from '../../shared/fullscreen/fullscreen.js';
+
+// Project rule: every page opens in fullscreen.
+enforceFullscreen();
 
 class TVApp {
   constructor() {
