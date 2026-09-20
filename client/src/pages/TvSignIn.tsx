@@ -15,24 +15,9 @@ const wallpapers = [
 ];
 
 const weatherDescriptions: Record<number, string> = {
-  0: "Clear sky",
-  1: "Mainly clear",
-  2: "Partly cloudy",
-  3: "Overcast",
-  45: "Misty",
-  48: "Misty",
-  51: "Light drizzle",
-  53: "Drizzle",
-  55: "Heavy drizzle",
-  61: "Light rain",
-  63: "Rain",
-  65: "Heavy rain",
-  80: "Rain showers",
-  81: "Rain showers",
-  82: "Heavy showers",
-  95: "Thunderstorm",
-  96: "Stormy",
-  99: "Stormy",
+  0: "Clear sky", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast", 45: "Misty", 48: "Misty",
+  51: "Light drizzle", 53: "Drizzle", 55: "Heavy drizzle", 61: "Light rain", 63: "Rain", 65: "Heavy rain",
+  80: "Rain showers", 81: "Rain showers", 82: "Heavy showers", 95: "Thunderstorm", 96: "Stormy", 99: "Stormy",
 };
 
 function randomIndex(exclude: number) {
@@ -53,7 +38,7 @@ export default function TvSignIn() {
   const [wallpaperIndex, setWallpaperIndex] = useState(() => Math.floor(Math.random() * wallpapers.length));
   const [incomingIndex, setIncomingIndex] = useState<number | null>(null);
   const wallpaperRef = useRef(wallpaperIndex);
-  const fadeTimeoutsRef = useRef<number[]>([]);
+  const incomingRef = useRef<number | null>(null);
   const [clock, setClock] = useState(() => new Date());
   const [weather, setWeather] = useState<{ temperature: number; code: number } | null>(null);
 
@@ -64,19 +49,15 @@ export default function TvSignIn() {
       return image;
     });
     const slideshow = window.setInterval(() => {
+      if (incomingRef.current !== null) return;
       const next = randomIndex(wallpaperRef.current);
       wallpaperRef.current = next;
+      incomingRef.current = next;
       setIncomingIndex(next);
-      const fadeTimeout = window.setTimeout(() => {
-        setWallpaperIndex(next);
-        setIncomingIndex(null);
-      }, 1200);
-      fadeTimeoutsRef.current.push(fadeTimeout);
     }, 5000);
     return () => {
       window.clearInterval(slideshow);
-      fadeTimeoutsRef.current.forEach((timeout) => window.clearTimeout(timeout));
-      fadeTimeoutsRef.current = [];
+      incomingRef.current = null;
       preloaders.forEach((image) => { image.onload = null; image.onerror = null; });
     };
   }, []);
@@ -106,10 +87,17 @@ export default function TvSignIn() {
     };
   }, []);
 
+  const finishCrossfade = () => {
+    if (incomingIndex === null) return;
+    setWallpaperIndex(incomingIndex);
+    incomingRef.current = null;
+    setIncomingIndex(null);
+  };
+
   return (
     <main className="tv-page ambient-page">
       <div className="tv-wallpaper tv-wallpaper-current" style={{ backgroundImage: `url("${wallpapers[wallpaperIndex]}")` }} aria-hidden="true" />
-      {incomingIndex !== null && <div className="tv-wallpaper tv-wallpaper-incoming" style={{ backgroundImage: `url("${wallpapers[incomingIndex]}")` }} aria-hidden="true" />}
+      {incomingIndex !== null && <div className="tv-wallpaper tv-wallpaper-incoming" onAnimationEnd={finishCrossfade} style={{ backgroundImage: `url("${wallpapers[incomingIndex]}")` }} aria-hidden="true" />}
       <div className="tv-vignette" aria-hidden="true" />
       <header className="tv-header">
         <div className="tv-brand"><span className="tv-brand-orb"><Wifi size={18} /></span><span>auracast</span></div>

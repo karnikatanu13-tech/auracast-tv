@@ -304,3 +304,11 @@ h1 span { color: var(--lime); }
   .ambient-place { font-size: 9px; }
 }
 @media (prefers-reduced-motion: reduce) { .ambient-page .tv-wallpaper-incoming, .ambient-info { animation: none; opacity: 1; } }
+
+/* Crossfade ordering fix: the outgoing image stays behind the incoming image for the entire animation. */
+.ambient-page .tv-wallpaper-current { z-index: -3; }
+.ambient-page .tv-wallpaper-incoming { z-index: -2; }
+.ambient-page .tv-vignette { z-index: -1; }
+@media (prefers-reduced-motion: reduce) {
+  .ambient-page .tv-wallpaper-incoming { animation: ambient-crossfade 1ms linear forwards; }
+}
