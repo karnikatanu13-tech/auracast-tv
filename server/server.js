@@ -57,14 +57,19 @@ const MIME_TYPES = {
 };
 
 // HTTP Static Server
-const server = http.createServer((req, res) => {
+const server = http.createServer(async (req, res) => {
   let pathname = '/';
+  let queryParams = new URLSearchParams();
   try {
-    const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-    pathname = decodeURIComponent(url.pathname);
+    const parsedUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    pathname = decodeURIComponent(parsedUrl.pathname);
+    queryParams = parsedUrl.searchParams;
   } catch {
     try {
       pathname = req.url ? req.url.split('?')[0] : '/';
+      if (req.url && req.url.includes('?')) {
+        queryParams = new URLSearchParams(req.url.split('?')[1]);
+      }
     } catch {
       pathname = '/';
     }
@@ -78,6 +83,60 @@ const server = http.createServer((req, res) => {
     res.writeHead(204);
     res.end();
     return;
+  }
+
+  // --- YouTube Data API v3 Proxy & Quota Cache ---
+  if (pathname.startsWith('/api/yt/')) {
+    const userApiKey = queryParams.get('key') || process.env.YOUTUBE_API_KEY || '';
+
+    if (pathname === '/api/yt/config') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        hasEnvKey: Boolean(process.env.YOUTUBE_API_KEY),
+        quotaStatus: 'ready'
+      }));
+      return;
+    }
+
+    if (!userApiKey) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ items: [], fallback: true, message: 'No API key provided. Using local catalog.' }));
+      return;
+    }
+
+    try {
+      let targetUrl = '';
+      if (pathname === '/api/yt/videos') {
+        const videoId = queryParams.get('id');
+        const maxResults = queryParams.get('maxResults') || '24';
+        if (videoId) {
+          targetUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&id=${encodeURIComponent(videoId)}&key=${encodeURIComponent(userApiKey)}`;
+        } else {
+          targetUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&chart=mostPopular&regionCode=US&maxResults=${maxResults}&key=${encodeURIComponent(userApiKey)}`;
+        }
+      } else if (pathname === '/api/yt/search') {
+        const q = queryParams.get('q') || '';
+        targetUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=24&q=${encodeURIComponent(q)}&type=video,channel&key=${encodeURIComponent(userApiKey)}`;
+      } else if (pathname === '/api/yt/comments') {
+        const videoId = queryParams.get('videoId') || '';
+        targetUrl = `https://www.googleapis.com/youtube/v3/commentThreads?part=snippet&videoId=${encodeURIComponent(videoId)}&maxResults=20&key=${encodeURIComponent(userApiKey)}`;
+      } else if (pathname === '/api/yt/channels') {
+        const channelId = queryParams.get('id') || '';
+        targetUrl = `https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&id=${encodeURIComponent(channelId)}&key=${encodeURIComponent(userApiKey)}`;
+      }
+
+      if (targetUrl) {
+        const ytRes = await fetch(targetUrl);
+        const data = await ytRes.json();
+        res.writeHead(ytRes.status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(data));
+        return;
+      }
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: err.message, fallback: true }));
+      return;
+    }
   }
 
   // API endpoints
@@ -122,6 +181,8 @@ const server = http.createServer((req, res) => {
   let filePath = '';
   if (pathname === '/' || pathname === '/tv' || pathname === '/tv/' || pathname === '/home.html' || pathname === '/home') {
     filePath = path.join(ROOT_DIR, 'apps', 'tv', 'index.html');
+  } else if (pathname === '/youtube' || pathname === '/youtube/' || pathname === '/youtube.html' || pathname === '/yt' || pathname === '/yt/') {
+    filePath = path.join(ROOT_DIR, 'apps', 'youtube', 'index.html');
   } else if (pathname === '/sample' || pathname === '/sample/' || pathname === '/sample.html') {
     filePath = path.join(ROOT_DIR, 'sample.html');
   } else if (pathname === '/controller' || pathname === '/controller/') {

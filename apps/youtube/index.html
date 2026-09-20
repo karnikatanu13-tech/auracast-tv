@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>YouTube TV • Leanback Cinema Edition</title>
+  
+  <!-- Preconnect & Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..800;1,9..40,400..700&family=Outfit:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+  
+  <link rel="stylesheet" href="/apps/youtube/youtube.css">
+  
+  <!-- YouTube IFrame API -->
+  <script src="https://www.youtube.com/iframe_api"></script>
+</head>
+<body class="yt-tv-body">
+
+  <div class="yt-app-container">
+
+    <!-- ==========================================================================
+         1. Left TV Rail Dock (Collapsible 10-Foot Navigation)
+         ========================================================================== -->
+    <aside class="yt-dock" id="yt-dock">
+      <div class="dock-top">
+        <a href="#home" class="dock-logo focusable" data-focusable="true" id="dock-logo-btn" title="YouTube TV">
+          <div class="dock-logo-icon">
+            <svg width="20" height="15" viewBox="0 0 24 24"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
+          </div>
+          <span class="dock-logo-text">YouTube <span class="dock-logo-badge">TV</span></span>
+        </a>
+
+        <nav class="dock-nav" aria-label="YouTube TV Navigation">
+          <button class="dock-btn focusable" data-focusable="true" id="nav-search" data-view="search" title="Search">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <span class="dock-label">Search</span>
+          </button>
+          <button class="dock-btn active focusable" data-focusable="true" id="nav-home" data-view="home" title="Home">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+            <span class="dock-label">Home</span>
+          </button>
+          <button class="dock-btn focusable" data-focusable="true" id="nav-subs" data-view="subscriptions" title="Subscriptions">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11V1a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v10"/><path d="m4 15 8 5 8-5"/><path d="m4 19 8 5 8-5"/></svg>
+            <span class="dock-label">Subscriptions</span>
+          </button>
+          <button class="dock-btn focusable" data-focusable="true" id="nav-library" data-view="library" title="Library">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+            <span class="dock-label">Library</span>
+          </button>
+          <button class="dock-btn focusable" data-focusable="true" id="nav-gaming" data-view="gaming" title="Gaming">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 12h4m-2-2v4"/><circle cx="16" cy="10" r="1" fill="currentColor"/><circle cx="18" cy="13" r="1" fill="currentColor"/></svg>
+            <span class="dock-label">Gaming</span>
+          </button>
+          <button class="dock-btn focusable" data-focusable="true" id="nav-music" data-view="music" title="Music">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+            <span class="dock-label">Music</span>
+          </button>
+          <button class="dock-btn focusable" data-focusable="true" id="nav-tech" data-view="tech" title="Tech & AI">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            <span class="dock-label">Tech & AI</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="dock-bottom">
+        <button class="dock-btn focusable" data-focusable="true" id="nav-settings" title="Settings">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span class="dock-label">Settings</span>
+        </button>
+        <button class="dock-btn focusable" data-focusable="true" id="nav-exit-tv" title="Back to AuraOS">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+          <span class="dock-label">Exit to TV</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- ==========================================================================
+         2. Main Workspace (Header Bar + Dynamic Scrollable Views)
+         ========================================================================== -->
+    <main class="yt-main-workspace">
+      
+      <!-- Top Bar: Filter Pills & Status -->
+      <header class="yt-top-bar">
+        <div class="bar-topics" id="topics-bar">
+          <button class="topic-pill active focusable" data-focusable="true" data-topic="all">All</button>
+          <button class="topic-pill focusable" data-focusable="true" data-topic="trending">Trending</button>
+          <button class="topic-pill focusable" data-focusable="true" data-topic="tech">Tech & AI</button>
+          <button class="topic-pill focusable" data-focusable="true" data-topic="coding">Coding</button>
+          <button class="topic-pill focusable" data-focusable="true" data-topic="gaming">Gaming</button>
+          <button class="topic-pill focusable" data-focusable="true" data-topic="music">Music</button>
+          <button class="topic-pill focusable" data-focusable="true" data-topic="science">Science</button>
+        </div>
+
+        <div class="bar-right-status">
+          <div class="api-status-badge" id="badge-api-mode">
+            <span class="api-dot" id="api-dot-indicator"></span>
+            <span id="api-status-label">YT DATA v3 READY</span>
+          </div>
+          <div class="tv-time-clock" id="tv-clock">12:00</div>
+        </div>
+      </header>
+
+      <!-- Scrollable TV Views Container -->
+      <div class="yt-scroll-container" id="yt-scroll-container">
+
+        <!-- VIEW: HOME -->
+        <section class="yt-view active" id="view-home">
+          <!-- Featured Hero Billboard -->
+          <div class="yt-hero-billboard" id="home-hero">
+            <img class="hero-backdrop-img" id="hero-img" src="https://img.youtube.com/vi/aqz-KE-bpKQ/maxresdefault.jpg" alt="Featured Video">
+            <div class="hero-overlay-gradient"></div>
+            <div class="hero-content">
+              <div class="hero-badges-row">
+                <span class="badge-pill yt-featured">FEATURED</span>
+                <span class="badge-pill">4K ULTRA HD</span>
+                <span class="badge-pill">60 FPS</span>
+              </div>
+              <h1 class="hero-title" id="hero-title">Big Buck Bunny 4K Ultra HD Cinema Showcase</h1>
+              <div class="hero-channel-line">
+                <img class="hero-channel-avatar" id="hero-avatar" src="https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=120&auto=format&fit=crop&q=80" alt="Channel">
+                <span id="hero-channel">Blender Studio</span>
+                <span>•</span>
+                <span id="hero-views">38M views</span>
+                <span>•</span>
+                <span id="hero-date">2 weeks ago</span>
+              </div>
+              <p class="hero-desc" id="hero-desc">The classic open-source 4K animation masterwork by the Blender Foundation. Follow a giant rabbit with a heart of gold as he devises brilliant traps against the mischievous forest bullies.</p>
+              <div class="hero-actions">
+                <button class="btn-tv primary focusable" data-focusable="true" id="hero-btn-play">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                  <span>Watch Now</span>
+                </button>
+                <button class="btn-tv secondary focusable" data-focusable="true" id="hero-btn-later">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                  <span>Watch Later</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Content Rail: Recommended For You -->
+          <div class="content-rail">
+            <div class="rail-header">
+              <h2 class="rail-title">Recommended For You</h2>
+              <span class="rail-count">Personalized Feed</span>
+            </div>
+            <div class="rail-track" id="rail-recommended">
+              <!-- Injected dynamically -->
+            </div>
+          </div>
+
+          <!-- Content Rail: Trending Worldwide -->
+          <div class="content-rail">
+            <div class="rail-header">
+              <h2 class="rail-title">Trending Worldwide</h2>
+              <span class="rail-count">Most Popular Today</span>
+            </div>
+            <div class="rail-track" id="rail-trending">
+              <!-- Injected dynamically -->
+            </div>
+          </div>
+
+          <!-- Content Rail: Coding & AI Masterclasses -->
+          <div class="content-rail">
+            <div class="rail-header">
+              <h2 class="rail-title">Coding & Engineering</h2>
+              <span class="rail-count">Deep Dives</span>
+            </div>
+            <div class="rail-track" id="rail-coding">
+              <!-- Injected dynamically -->
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: DEDICATED TV SEARCH & RESULTS -->
+        <section class="yt-view" id="view-search">
+          <div class="search-container">
+            <!-- Search Text Display Bar -->
+            <div class="search-input-header">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input type="text" class="tv-search-text-field" id="search-display-input" placeholder="Search videos, channels, topics..." readonly>
+              <button class="btn-tv secondary focusable" data-focusable="true" id="btn-clear-query">Clear</button>
+            </div>
+
+            <!-- Virtual On-Screen TV Keyboard (D-Pad / Remote Optimized) -->
+            <div class="tv-virtual-keyboard" id="tv-virtual-keyboard">
+              <!-- Row 1: Numbers -->
+              <div class="keyboard-row">
+                <button class="key-btn focusable" data-focusable="true" data-key="1">1</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="2">2</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="3">3</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="4">4</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="5">5</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="6">6</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="7">7</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="8">8</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="9">9</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="0">0</button>
+                <button class="key-btn action-key focusable" data-focusable="true" data-key="BACKSPACE">⌫ Back</button>
+              </div>
+              <!-- Row 2: QWERTY -->
+              <div class="keyboard-row">
+                <button class="key-btn focusable" data-focusable="true" data-key="Q">Q</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="W">W</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="E">E</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="R">R</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="T">T</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="Y">Y</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="U">U</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="I">I</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="O">O</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="P">P</button>
+              </div>
+              <!-- Row 3: ASDF -->
+              <div class="keyboard-row">
+                <button class="key-btn focusable" data-focusable="true" data-key="A">A</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="S">S</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="D">D</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="F">F</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="G">G</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="H">H</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="J">J</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="K">K</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="L">L</button>
+              </div>
+              <!-- Row 4: ZXCV & Actions -->
+              <div class="keyboard-row">
+                <button class="key-btn focusable" data-focusable="true" data-key="Z">Z</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="X">X</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="C">C</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="V">V</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="B">B</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="N">N</button>
+                <button class="key-btn focusable" data-focusable="true" data-key="M">M</button>
+                <button class="key-btn space-key focusable" data-focusable="true" data-key="SPACE">Space</button>
+                <button class="key-btn action-key focusable" data-focusable="true" data-key="SEARCH" id="btn-submit-search">Search ⏎</button>
+              </div>
+            </div>
+
+            <!-- Instant Query Filter Chips -->
+            <div class="results-filter-bar" id="search-filter-pills">
+              <button class="topic-pill active focusable" data-focusable="true" data-search-filter="all">All Results</button>
+              <button class="topic-pill focusable" data-focusable="true" data-search-filter="videos">Videos Only</button>
+              <button class="topic-pill focusable" data-focusable="true" data-search-filter="channels">Channels</button>
+            </div>
+
+            <!-- Search Results Section -->
+            <div class="search-results-section">
+              <div class="rail-header">
+                <h2 class="rail-title" id="search-results-heading">Search Results</h2>
+                <span class="rail-count" id="search-results-count">0 videos</span>
+              </div>
+              <div class="results-grid" id="search-results-grid">
+                <!-- Search results injected here -->
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: SUBSCRIPTIONS -->
+        <section class="yt-view" id="view-subscriptions">
+          <div class="content-rail">
+            <div class="rail-header">
+              <h2 class="rail-title">Subscribed Channels</h2>
+              <span class="rail-count" id="subs-count-label">0 channels</span>
+            </div>
+            <div class="rail-track" id="subs-channel-track">
+              <!-- Channel badges -->
+            </div>
+          </div>
+
+          <div class="content-rail">
+            <div class="rail-header">
+              <h2 class="rail-title">Latest From Subscriptions</h2>
+              <span class="rail-count">Fresh Uploads</span>
+            </div>
+            <div class="results-grid" id="subs-videos-grid">
+              <!-- Subscription videos -->
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: PERSONAL LIBRARY -->
+        <section class="yt-view" id="view-library">
+          <!-- Watch History -->
+          <div class="content-rail">
+            <div class="rail-header">
+              <h2 class="rail-title">Watch History</h2>
+              <button class="btn-tv secondary focusable" data-focusable="true" id="btn-clear-history">Clear History</button>
+            </div>
+            <div class="rail-track" id="rail-history">
+              <!-- History items -->
+            </div>
+          </div>
+
+          <!-- Watch Later -->
+          <div class="content-rail">
+            <div class="rail-header">
+              <h2 class="rail-title">Watch Later</h2>
+              <span class="rail-count" id="later-count">0 videos</span>
+            </div>
+            <div class="rail-track" id="rail-watch-later">
+              <!-- Watch Later items -->
+            </div>
+          </div>
+
+          <!-- Liked Videos -->
+          <div class="content-rail">
+            <div class="rail-header">
+              <h2 class="rail-title">Liked Videos</h2>
+              <span class="rail-count" id="liked-count">0 videos</span>
+            </div>
+            <div class="rail-track" id="rail-liked">
+              <!-- Liked items -->
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: GAMING -->
+        <section class="yt-view" id="view-gaming">
+          <div class="content-rail">
+            <div class="rail-header">
+              <h2 class="rail-title">Gaming Live & Highlights</h2>
+              <span class="rail-count">Top Creators</span>
+            </div>
+            <div class="results-grid" id="grid-gaming">
+              <!-- Gaming videos -->
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: MUSIC -->
+        <section class="yt-view" id="view-music">
+          <div class="content-rail">
+            <div class="rail-header">
+              <h2 class="rail-title">Music & Lo-Fi Beats</h2>
+              <span class="rail-count">High Fidelity Audio</span>
+            </div>
+            <div class="results-grid" id="grid-music">
+              <!-- Music videos -->
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: TECH & AI -->
+        <section class="yt-view" id="view-tech">
+          <div class="content-rail">
+            <div class="rail-header">
+              <h2 class="rail-title">Tech, AI & Science</h2>
+              <span class="rail-count">Engineering Spotlights</span>
+            </div>
+            <div class="results-grid" id="grid-tech">
+              <!-- Tech videos -->
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </main>
+
+  </div>
+
+  <!-- ==========================================================================
+       3. Full-Bleed In-App TV Cinema Video Player Modal
+       ========================================================================== -->
+  <div class="yt-player-modal" id="yt-player-modal">
+    <div class="yt-iframe-container">
+      <div id="yt-player-embed"></div>
+      
+      <!-- TV Player HUD -->
+      <div class="yt-player-hud" id="yt-player-hud">
+        <!-- Top Info Bar -->
+        <div class="hud-top-bar">
+          <div class="hud-title-cluster">
+            <h2 class="hud-video-title" id="hud-title">Video Title</h2>
+            <div class="hud-channel-info">
+              <span id="hud-channel">Channel Name</span>
+              <span>•</span>
+              <span id="hud-views">1.2M views</span>
+              <span>•</span>
+              <span class="badge-pill">4K UHD</span>
+            </div>
+          </div>
+          <button class="hud-btn-close focusable" data-focusable="true" id="btn-close-player">
+            ✕ Close (Esc)
+          </button>
+        </div>
+
+        <!-- Bottom Controls & Scrub Bar -->
+        <div class="hud-bottom-bar">
+          <!-- Scrub Row -->
+          <div class="hud-scrubber-row">
+            <span class="hud-timecode" id="hud-current-time">0:00</span>
+            <div class="hud-progress-track focusable" data-focusable="true" id="hud-progress-bar">
+              <div class="hud-progress-buffered" id="hud-buffered-bar"></div>
+              <div class="hud-progress-fill" id="hud-progress-fill"></div>
+            </div>
+            <span class="hud-timecode" id="hud-duration-time">0:00</span>
+          </div>
+
+          <!-- Controls Bar -->
+          <div class="hud-controls-cluster">
+            <div class="hud-left-controls">
+              <!-- Rewind 10s -->
+              <button class="ctrl-btn focusable" data-focusable="true" id="btn-ctrl-rewind" title="Rewind 10s">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 17l-5-5 5-5M18 17l-5-5 5-5"/></svg>
+              </button>
+              <!-- Play / Pause -->
+              <button class="ctrl-btn btn-play-pause focusable" data-focusable="true" id="btn-ctrl-play" title="Play/Pause">
+                <svg id="icon-play" width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                <svg id="icon-pause" width="28" height="28" viewBox="0 0 24 24" fill="currentColor" style="display:none;"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+              </button>
+              <!-- Fast Forward 10s -->
+              <button class="ctrl-btn focusable" data-focusable="true" id="btn-ctrl-forward" title="Forward 10s">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m13 17 5-5-5-5M6 17l5-5-5-5"/></svg>
+              </button>
+            </div>
+
+            <div class="hud-right-controls">
+              <!-- Like Button -->
+              <button class="hud-pill-action focusable" data-focusable="true" id="btn-hud-like">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2h0a3.13 3.13 0 0 1 3 3.88Z"/></svg>
+                <span id="hud-like-label">Like</span>
+              </button>
+              <!-- Watch Later Button -->
+              <button class="hud-pill-action focusable" data-focusable="true" id="btn-hud-later">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                <span id="hud-later-label">Save</span>
+              </button>
+              <!-- Subscribe Button -->
+              <button class="hud-pill-action focusable" data-focusable="true" id="btn-hud-sub">
+                <span id="hud-sub-label">Subscribe</span>
+              </button>
+              <!-- Comments Drawer Trigger -->
+              <button class="hud-pill-action focusable" data-focusable="true" id="btn-hud-comments">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                <span>Comments</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live Slide-In Comments Drawer -->
+      <aside class="comments-drawer" id="comments-drawer">
+        <div class="drawer-header">
+          <h3>Top Comments</h3>
+          <button class="btn-tv secondary focusable" data-focusable="true" id="btn-close-comments">Close</button>
+        </div>
+        <div class="drawer-comments-list" id="drawer-comments-list">
+          <!-- Comments injected here -->
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- ==========================================================================
+       4. Settings Modal (API Key & TV Hardware Preferences)
+       ========================================================================== -->
+  <div class="yt-modal-overlay" id="modal-settings">
+    <div class="yt-dialog-box">
+      <div class="dialog-header">
+        <h2>YouTube TV Configuration</h2>
+        <p>Manage YouTube Data API v3 key and personal playback options.</p>
+      </div>
+      <div class="input-row">
+        <label class="input-label" for="input-api-key">YouTube Data API v3 Key (Google Cloud Console)</label>
+        <input type="password" class="dialog-text-input focusable" data-focusable="true" id="input-api-key" placeholder="AIzaSy... (leave empty for curated high-speed offline cache)">
+      </div>
+      <div class="input-row">
+        <span class="input-label">Data Mode</span>
+        <p style="font-size: 13px; color: var(--text-muted); line-height: 1.5;">
+          • If an API key is provided, searches and feeds fetch directly via YouTube Data API v3.<br>
+          • If no key is entered or if your quota is exhausted, the app seamlessly serves the curated 4K offline dataset.
+        </p>
+      </div>
+      <div class="dialog-actions">
+        <button class="btn-tv secondary focusable" data-focusable="true" id="btn-cancel-settings">Cancel</button>
+        <button class="btn-tv danger focusable" data-focusable="true" id="btn-clear-settings">Reset Key</button>
+        <button class="btn-tv primary focusable" data-focusable="true" id="btn-save-settings">Save Key</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TV Toast Notification Shelf -->
+  <div class="yt-toast-shelf" id="yt-toast-shelf"></div>
+
+  <!-- Application Logic Modules -->
+  <script type="module" src="/apps/youtube/youtube.js"></script>
+</body>
+</html>

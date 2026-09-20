@@ -85,6 +85,10 @@ class TVApp {
       card.addEventListener('click', () => {
         const title = card.getAttribute('data-title') || 'Selected Content';
         if (card.classList.contains('app-card')) {
+          if (title === 'CyberTube' || title.toLowerCase().includes('tube')) {
+            window.location.href = '/youtube';
+            return;
+          }
           this.showToast(`Launching ${title}...`);
         } else {
           this.openMediaPlayer(title);
