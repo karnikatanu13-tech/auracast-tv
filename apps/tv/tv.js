@@ -284,7 +284,7 @@ class TVApp {
     const overlay = document.getElementById('ambient-overlay');
     const iframe = document.getElementById('ambient-iframe');
     if (overlay && iframe) {
-      iframe.src = '/screensaver/next';
+      iframe.src = '/next';
       overlay.style.display = 'block';
     }
     this.showToast('Ambient Screensaver (Rewa Weather & Wallpapers)');
