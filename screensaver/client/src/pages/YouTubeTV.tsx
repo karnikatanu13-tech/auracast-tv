@@ -10,6 +10,7 @@ import {
   Film,
   Gauge,
   Heart,
+  HelpCircle,
   History,
   Home,
   ListVideo,
@@ -291,6 +292,16 @@ export default function YouTubeTV() {
   const [speedMenuOpen, setSpeedMenuOpen] = useState<boolean>(false);
   const [playbackQuality, setPlaybackQuality] = useState<string>("auto");
   const [qualityMenuOpen, setQualityMenuOpen] = useState<boolean>(false);
+
+  // Senior Citizen Easy Mode & Accessibility
+  const [seniorMode, setSeniorMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("aura_yt_senior_mode") === "true";
+    } catch {
+      return false;
+    }
+  });
+  const [seniorHelpOpen, setSeniorHelpOpen] = useState<boolean>(false);
 
   // Controls Visibility: Visible by default! (No auto-disappearing bug)
   const [showControls, setShowControls] = useState<boolean>(true);
@@ -1446,14 +1457,64 @@ export default function YouTubeTV() {
 
   return (
     <main
-      className="yt-tv-page"
-      style={{ minHeight: "100vh", backgroundColor: "#090909", color: "#fff" }}
+      className={`yt-tv-page ${seniorMode ? "senior-mode" : ""}`}
+      style={{ minHeight: "100vh", backgroundColor: seniorMode ? "#000" : "#090909", color: "#fff" }}
     >
       {/* Toast Alert */}
       {toastMessage && (
         <div className="yt-tv-toast-alert">
           <Sparkles size={14} color="#ff1f2d" />
           <span>{toastMessage}</span>
+        </div>
+      )}
+
+      {/* Senior Citizen Easy Help Modal */}
+      {seniorHelpOpen && (
+        <div className="yt-tv-senior-help-modal" onClick={() => setSeniorHelpOpen(false)}>
+          <div className="yt-tv-senior-help-box" onClick={(e) => e.stopPropagation()}>
+            <h3>
+              <span>👴</span> Senior Easy Controls & Remote Guide
+            </h3>
+            <p style={{ fontSize: "16px", color: "rgba(255,255,255,0.85)", lineHeight: 1.5, margin: "0 0 16px" }}>
+              Designed for effortless, comfortable viewing with larger text and clear buttons. You can use your remote or keyboard:
+            </p>
+            <div className="yt-tv-senior-help-grid">
+              <div className="yt-tv-senior-help-item">
+                <span className="yt-tv-senior-key">SPACE</span>
+                <span className="yt-tv-senior-desc">Play / Pause video</span>
+              </div>
+              <div className="yt-tv-senior-help-item">
+                <span className="yt-tv-senior-key">C</span>
+                <span className="yt-tv-senior-desc">Turn Subtitles (CC) On / Off</span>
+              </div>
+              <div className="yt-tv-senior-help-item">
+                <span className="yt-tv-senior-key">← / →</span>
+                <span className="yt-tv-senior-desc">Rewind / Forward 10 seconds</span>
+              </div>
+              <div className="yt-tv-senior-help-item">
+                <span className="yt-tv-senior-key">M</span>
+                <span className="yt-tv-senior-desc">Miniplayer (Picture in Picture)</span>
+              </div>
+              <div className="yt-tv-senior-help-item">
+                <span className="yt-tv-senior-key">N / P</span>
+                <span className="yt-tv-senior-desc">Next / Previous Video</span>
+              </div>
+              <div className="yt-tv-senior-help-item">
+                <span className="yt-tv-senior-key">ESC</span>
+                <span className="yt-tv-senior-desc">Exit Video / Close Window</span>
+              </div>
+            </div>
+            <div style={{ textAlign: "right" }}>
+              <button
+                type="button"
+                className="yt-tv-senior-toggle-btn is-active"
+                style={{ minHeight: "48px", padding: "0 28px", fontSize: "16px" }}
+                onClick={() => setSeniorHelpOpen(false)}
+              >
+                Got It, Close
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -1508,6 +1569,34 @@ export default function YouTubeTV() {
 
         {/* Right Actions */}
         <div className="yt-tv-actions">
+          {/* Senior Friendly Easy Mode Toggle */}
+          <button
+            type="button"
+            className={`yt-tv-senior-toggle-btn ${seniorMode ? "is-active" : ""}`}
+            onClick={() => {
+              const next = !seniorMode;
+              setSeniorMode(next);
+              try {
+                localStorage.setItem("aura_yt_senior_mode", String(next));
+              } catch {}
+              if (next) setCcEnabled(true);
+              triggerToast(next ? "👴 Senior Easy Mode: ON (Larger Text & High Contrast)" : "Senior Mode: OFF");
+            }}
+            title="Toggle Senior Citizen Friendly View (Large Text & Easy Controls)"
+          >
+            <span>{seniorMode ? "👴 Senior Mode: ON" : "Aa Senior Mode"}</span>
+          </button>
+
+          {/* Quick Help Guide for Seniors */}
+          <button
+            type="button"
+            onClick={() => setSeniorHelpOpen(true)}
+            title="Remote & Keyboard Help Guide"
+            style={{ display: "flex", alignItems: "center", justifyContent: "center" }}
+          >
+            <HelpCircle size={19} />
+          </button>
+
           {/* Refresh Feed Button */}
           <button
             type="button"
@@ -1533,7 +1622,7 @@ export default function YouTubeTV() {
             aria-label="Settings"
             onClick={() =>
               alert(
-                `YouTube Data API v3 Active.\nLive Broadcasts: CONNECTED\nWatch Time Engine: ACTIVE (${watchRecords.length} videos tracked).\nKey: AIzaSyAzYaKi9EuCEilolzQfWwr9hu5JRfAcJfQ`
+                `YouTube Data API v3 Active.\nSenior Easy Mode: ${seniorMode ? "ENABLED" : "DISABLED"}\nLive Broadcasts: CONNECTED\nWatch Time Engine: ACTIVE (${watchRecords.length} videos tracked).\nKey: AIzaSyAzYaKi9EuCEilolzQfWwr9hu5JRfAcJfQ`
               )
             }
           >
@@ -2627,7 +2716,8 @@ export default function YouTubeTV() {
                   onClick={playPrevVideo}
                   title="Previous Video (P)"
                 >
-                  <SkipBack size={15} />
+                  <SkipBack size={seniorMode ? 18 : 15} />
+                  {seniorMode && <span>Prev</span>}
                 </button>
 
                 {/* -10s Seek */}
@@ -2637,7 +2727,8 @@ export default function YouTubeTV() {
                   onClick={() => handleSeek(-10)}
                   title="Seek -10s"
                 >
-                  <RotateCcw size={14} /> -10s
+                  <RotateCcw size={seniorMode ? 18 : 14} />
+                  <span>{seniorMode ? "Back 10s" : "-10s"}</span>
                 </button>
 
                 {/* Play / Pause */}
@@ -2647,14 +2738,14 @@ export default function YouTubeTV() {
                   onClick={handlePlayPause}
                   title="Play / Pause (Space)"
                   style={{
-                    width: "38px",
-                    height: "38px",
+                    width: seniorMode ? "52px" : "38px",
+                    height: seniorMode ? "52px" : "38px",
                     borderRadius: "50%",
                     justifyContent: "center",
                     padding: 0
                   }}
                 >
-                  {isPlaying ? <Pause size={17} /> : <Play size={17} />}
+                  {isPlaying ? <Pause size={seniorMode ? 22 : 17} /> : <Play size={seniorMode ? 22 : 17} fill="currentColor" />}
                 </button>
 
                 {/* +10s Seek */}
@@ -2664,7 +2755,8 @@ export default function YouTubeTV() {
                   onClick={() => handleSeek(10)}
                   title="Seek +10s"
                 >
-                  +10s <RotateCw size={14} />
+                  <span>{seniorMode ? "Fwd 10s" : "+10s"}</span>
+                  <RotateCw size={seniorMode ? 18 : 14} />
                 </button>
 
                 {/* Skip Next */}
@@ -2674,11 +2766,12 @@ export default function YouTubeTV() {
                   onClick={playNextVideo}
                   title="Next Video (N)"
                 >
-                  <SkipForward size={15} />
+                  {seniorMode && <span>Next</span>}
+                  <SkipForward size={seniorMode ? 18 : 15} />
                 </button>
 
                 {/* Separator */}
-                <div style={{ width: "1px", height: "18px", background: "rgba(255,255,255,0.2)", margin: "0 4px" }} />
+                <div style={{ width: "2px", height: seniorMode ? "28px" : "18px", background: "rgba(255,255,255,0.25)", margin: "0 6px" }} />
 
                 {/* CC (Closed Captions) Button */}
                 <button
