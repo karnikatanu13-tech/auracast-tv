@@ -2,14 +2,8 @@ import { CloudSun, Wifi } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 const localWallpapers = [
-  "/downloads/wlpr/140806234934333.jpeg",
-  "/downloads/wlpr/4644405861704843.jpeg",
-  "/downloads/wlpr/49258189670221828.jpeg",
   "/downloads/wlpr/aravind-sreekumar-nair-PrDG8d9_C_c-unsplash.jpg",
-  "/downloads/wlpr/Blessings%20of%20Shree%20Krishna_.jpeg",
-  "/downloads/wlpr/ChatGPT%20Image%20May%2031%2C%202026%20at%2002_00_54%20PM.png",
   "/downloads/wlpr/doug-walters-QQ9MzSs-o1I-unsplash.jpg",
-  "/downloads/wlpr/In%20a%20league%20of%20his%20own%E2%80%A6_he%20just%20walked%20away.jpeg",
   "/downloads/wlpr/javier-miranda-NOBHX-kLLvc-unsplash.jpg",
   "/downloads/wlpr/pexels-danieljschwarz-34335198.jpg",
   "/downloads/wlpr/pexels-dibakar-roy-2432543-5673975.jpg",
@@ -37,7 +31,6 @@ const localWallpapers = [
   "/downloads/wlpr/ryan-hutton-Jztmx9yqjBw-unsplash.jpg",
   "/downloads/wlpr/samuel-scrimshaw-KeUKM5N-e_g-unsplash.jpg",
   "/downloads/wlpr/shot-by-cerqueira-0o_GEzyargo-unsplash.jpg",
-  "/downloads/wlpr/This%20is%20my%20pupperoni_.jpeg",
   "/downloads/wlpr/wolfgang-hasselmann-KhsmX_xEhss-unsplash.jpg"
 ];
 
