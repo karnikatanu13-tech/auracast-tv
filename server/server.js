@@ -115,6 +115,17 @@ const server = http.createServer((req, res) => {
     filePath = path.join(ROOT_DIR, 'apps', 'tv', 'index.html');
   } else if (pathname === '/controller' || pathname === '/controller/') {
     filePath = path.join(ROOT_DIR, 'apps', 'controller', 'index.html');
+  } else if (pathname === '/screensaver' || pathname === '/screensaver/' || pathname.startsWith('/screensaver')) {
+    const sub = pathname.replace('/screensaver', '');
+    if (sub && fs.existsSync(path.join(ROOT_DIR, 'screensaver', 'dist', 'public', sub))) {
+      filePath = path.join(ROOT_DIR, 'screensaver', 'dist', 'public', sub);
+    } else {
+      filePath = path.join(ROOT_DIR, 'screensaver', 'dist', 'public', 'index.html');
+    }
+  } else if (pathname.startsWith('/assets/')) {
+    filePath = path.join(ROOT_DIR, 'screensaver', 'dist', 'public', pathname);
+  } else if (pathname.startsWith('/wlpr/')) {
+    filePath = path.join(ROOT_DIR, 'downloads', 'wlpr', pathname.replace('/wlpr/', ''));
   } else if (pathname.startsWith('/shared/')) {
     filePath = path.join(ROOT_DIR, pathname);
   } else if (pathname.startsWith('/apps/')) {

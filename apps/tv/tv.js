@@ -27,6 +27,8 @@ class TVApp {
       animId: null
     };
 
+    this.screensaverActive = false;
+
     this.initSpatialNav();
     this.initDOM();
     this.initWebSocket();
@@ -146,6 +148,11 @@ class TVApp {
   handleServerMessage(msg) {
     // Record telemetry for ANY incoming event
     this.updateTelemetry(msg);
+
+    if (this.screensaverActive && [EventTypes.SWIPE, EventTypes.TAP, EventTypes.SELECT, EventTypes.BACK, EventTypes.HOME].includes(msg.type)) {
+      this.closeScreensaver();
+      return;
+    }
 
     switch (msg.type) {
       case 'init_tv':
@@ -272,7 +279,35 @@ class TVApp {
     }
   }
 
+  openScreensaver() {
+    this.screensaverActive = true;
+    const overlay = document.getElementById('ambient-overlay');
+    const iframe = document.getElementById('ambient-iframe');
+    if (overlay && iframe) {
+      iframe.src = '/screensaver/next';
+      overlay.style.display = 'block';
+    }
+    this.showToast('Ambient Screensaver (Rewa Weather & Wallpapers)');
+  }
+
+  closeScreensaver() {
+    if (!this.screensaverActive) return;
+    this.screensaverActive = false;
+    const overlay = document.getElementById('ambient-overlay');
+    const iframe = document.getElementById('ambient-iframe');
+    if (overlay && iframe) {
+      overlay.style.display = 'none';
+      iframe.src = 'about:blank';
+    }
+    this.switchCategory('home');
+  }
+
   switchCategory(category) {
+    if (category === 'ambient') {
+      this.openScreensaver();
+      return;
+    }
+
     this.activeCategory = category;
 
     // Update nav items
@@ -510,6 +545,12 @@ class TVApp {
   // ==========================================
   initKeyboardFallback() {
     window.addEventListener('keydown', (e) => {
+      if (this.screensaverActive) {
+        e.preventDefault();
+        this.closeScreensaver();
+        return;
+      }
+
       switch (e.key) {
         case 'ArrowRight':
           e.preventDefault();
@@ -540,6 +581,11 @@ class TVApp {
         case 'H':
           e.preventDefault();
           this.spatialNav.home();
+          break;
+        case 's':
+        case 'S':
+          e.preventDefault();
+          this.openScreensaver();
           break;
         case ' ':
           e.preventDefault();
