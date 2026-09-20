@@ -5,6 +5,7 @@ import Home from "./pages/Home";
 import Next from "./pages/Next";
 import TVHome from "./pages/TVHome";
 import TvSignIn from "./pages/TvSignIn";
+import YouTubeSplash from "./pages/YouTubeSplash";
 import YouTubeTV from "./pages/YouTubeTV";
 
 // One-tap way back to fullscreen on any route. Shows only while windowed
@@ -62,9 +63,11 @@ function App() {
   const path = currentPath;
   const isStorage = path === "/storage" || path.endsWith("/storage");
   const isYouTube = path === "/youtube" || path === "/youtube/";
+  const isYouTubeSplash = path === "/youtube-splash" || path === "/youtube-splash/";
   const isTvHome = path === "/next" || path === "/next/" || path === "/tv-signin" || path === "/tv-signin/";
   const isScreensaver = path === "/screensaver" || path === "/screensaver/" || path.startsWith("/screensaver/");
 
+  if (isYouTubeSplash) return <ThemeProvider defaultTheme="dark"><YouTubeSplash /><FullscreenButton /></ThemeProvider>;
   if (isYouTube) return <ThemeProvider defaultTheme="dark"><YouTubeTV /><FullscreenButton /></ThemeProvider>;
   if (isStorage) return <ThemeProvider defaultTheme="dark"><Next /><FullscreenButton /></ThemeProvider>;
   if (isScreensaver) return <ThemeProvider defaultTheme="dark"><TvSignIn /><FullscreenButton /></ThemeProvider>;
