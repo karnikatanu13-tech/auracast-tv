@@ -1,4 +1,5 @@
 import {
+  ArrowLeft,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -37,7 +38,7 @@ import {
   Wifi,
   X
 } from "lucide-react";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 
 // YouTube Data API v3 Key
 const YOUTUBE_API_KEY = "AIzaSyAzYaKi9EuCEilolzQfWwr9hu5JRfAcJfQ";
@@ -62,15 +63,6 @@ export interface YtVideo {
   categoryTag?: string;
 }
 
-// ---------------------------------------------------------------------------
-// LANGUAGE FILTERING & PRIORITIZATION (Strictly Hindi & English, Hindi > English)
-// ---------------------------------------------------------------------------
-export function isHindiDevanagari(text?: string): boolean {
-  if (!text) return false;
-  return /[\u0900-\u097F]/.test(text);
-}
-
-const HINDI_ROMAN_REGEX = /\b(aaj|tak|samachar|khabar|desh|bharat|abp|ndtv|zeenews|zee|dangal|tseries|shemaroo|goldmines|kapil|sharma|batao|kaise|kya|kyun|video|gaana|geet|kahani|krishna|bhajan|aarti|sikhe|dekhe|hindi|roast|vlog|namaste|hindustan|news24)\b/i;
 
 // Strict filter to remove all multilingual videos that are not Hindi or English
 export function isValidHindiOrEnglish(video: { title?: string; channelTitle?: string; description?: string }): boolean {
@@ -136,11 +128,12 @@ export function YouTubeShortsIcon({ size = 20, className = "" }: { size?: number
   );
 }
 
-// ISO 8601 Duration Parser (e.g. PT14M32S -> "14:32", PT1H2M3S -> "1:02:03")
+// ISO 8601 to Clock string (MM:SS or HH:MM:SS)
 function formatDuration(pt?: string): string {
   if (!pt || pt === "P0D" || pt === "PT0S") return "";
-  const match = pt.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
-  if (!match) return "12:30";
+  if (pt.includes(":")) return pt;
+  const match = pt.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/i);
+  if (!match) return "";
   const hours = parseInt(match[1] || "0", 10);
   const minutes = parseInt(match[2] || "0", 10);
   const seconds = parseInt(match[3] || "0", 10);
@@ -150,15 +143,29 @@ function formatDuration(pt?: string): string {
   return `${minutes}:${seconds.toString().padStart(2, "0")}`;
 }
 
-// Approximate seconds from ISO 8601
-function parseDurationSeconds(pt?: string): number {
-  if (!pt || pt === "P0D" || pt === "PT0S") return 300;
-  const match = pt.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
-  if (!match) return 300;
-  const hours = parseInt(match[1] || "0", 10);
-  const minutes = parseInt(match[2] || "0", 10);
-  const seconds = parseInt(match[3] || "0", 10);
-  return hours * 3600 + minutes * 60 + seconds;
+// Robust Duration Parser: Supports ISO 8601, clock format (HH:MM:SS / MM:SS), and numbers
+function parseDurationSeconds(val?: string | number): number {
+  if (!val) return 0;
+  if (typeof val === "number") return val;
+  const str = String(val).trim();
+  if (!str || str === "P0D" || str === "PT0S") return 0;
+
+  if (str.includes(":")) {
+    const parts = str.split(":").map((p) => parseInt(p, 10) || 0);
+    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    if (parts.length === 2) return parts[0] * 60 + parts[1];
+  }
+
+  const match = str.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/i);
+  if (match) {
+    const hours = parseInt(match[1] || "0", 10);
+    const minutes = parseInt(match[2] || "0", 10);
+    const seconds = parseInt(match[3] || "0", 10);
+    return hours * 3600 + minutes * 60 + seconds;
+  }
+
+  const num = parseInt(str, 10);
+  return isNaN(num) ? 0 : num;
 }
 
 // Relative Time Parser
@@ -191,12 +198,12 @@ function formatViews(cnt?: string | number) {
 const DYNAMIC_CATEGORIES = [
   { label: "All", id: "" },
   { label: "Live Now", id: "live" },
+  { label: "Podcasts", id: "podcasts" },
+  { label: "Nature & 4K", id: "nature" },
   { label: "Tech & Science", id: "28" },
   { label: "Gaming", id: "20" },
   { label: "Music", id: "10" },
   { label: "Entertainment", id: "24" },
-  { label: "Podcasts", id: "podcasts" },
-  { label: "Nature & 4K", id: "space nature 4k" },
   { label: "Shorts", id: "shorts" }
 ];
 
@@ -224,6 +231,8 @@ export default function YouTubeTV() {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<YtVideo[]>([]);
   const [isSearching, setIsSearching] = useState(false);
+  const [searchNextPageToken, setSearchNextPageToken] = useState<string>("");
+  const [isSearchingMore, setIsSearchingMore] = useState<boolean>(false);
 
   // Dynamic Infinite Feed State
   const [homeFeed, setHomeFeed] = useState<YtVideo[]>([]);
@@ -286,7 +295,7 @@ export default function YouTubeTV() {
   const [autoplay, setAutoplay] = useState<boolean>(true);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Player controls state (CC, Speed, Quality)
+  // Player controls state
   const [ccEnabled, setCcEnabled] = useState<boolean>(false);
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
   const [speedMenuOpen, setSpeedMenuOpen] = useState<boolean>(false);
@@ -303,8 +312,31 @@ export default function YouTubeTV() {
   });
   const [seniorHelpOpen, setSeniorHelpOpen] = useState<boolean>(false);
 
-  // Controls Visibility: Visible by default! (No auto-disappearing bug)
+  // Controls Visibility: Auto-fading after 4s idle on video player
   const [showControls, setShowControls] = useState<boolean>(true);
+  const controlsTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  const handlePlayerActivity = useCallback(() => {
+    setShowControls(true);
+    if (controlsTimerRef.current) {
+      clearTimeout(controlsTimerRef.current);
+    }
+    controlsTimerRef.current = setTimeout(() => {
+      setShowControls(false);
+    }, 4000);
+  }, []);
+
+  useEffect(() => {
+    if (playingVideo) {
+      handlePlayerActivity();
+    } else {
+      if (controlsTimerRef.current) clearTimeout(controlsTimerRef.current);
+      setShowControls(true);
+    }
+    return () => {
+      if (controlsTimerRef.current) clearTimeout(controlsTimerRef.current);
+    };
+  }, [playingVideo, handlePlayerActivity]);
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const autoplayRef = useRef(autoplay);
@@ -319,20 +351,22 @@ export default function YouTubeTV() {
   const toastTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const loadMoreHomeTriggerRef = useRef<HTMLDivElement | null>(null);
   const loadMoreShortsTriggerRef = useRef<HTMLDivElement | null>(null);
+  const loadMoreSearchTriggerRef = useRef<HTMLDivElement | null>(null);
   const seenVideoIdsRef = useRef<Set<string>>(new Set());
   const refreshCounterRef = useRef<number>(0);
   const affinityQueryIndexRef = useRef<number>(0);
   const queryPageTokensRef = useRef<Record<string, string>>({});
   const lastShortsWheelRef = useRef<number>(0);
 
-  // Auto-scroll AI Banner every 5 seconds
+  // Auto-scroll AI Banner every 5 seconds (respecting fallback banner length)
   useEffect(() => {
-    if (bannerVideos.length <= 1) return;
+    const listLen = bannerVideos.length > 0 ? bannerVideos.length : (homeFeed.length > 0 ? Math.min(15, homeFeed.length) : 0);
+    if (listLen <= 1) return;
     const interval = setInterval(() => {
-      setBannerIndex((prev) => (prev + 1) % bannerVideos.length);
+      setBannerIndex((prev) => (prev + 1) % listLen);
     }, 5000);
     return () => clearInterval(interval);
-  }, [bannerVideos.length]);
+  }, [bannerVideos.length, homeFeed.length]);
 
   // Channel Avatar Image Cache (channelId -> avatarUrl)
   const [channelAvatars, setChannelAvatars] = useState<Record<string, string>>(() => {
@@ -441,17 +475,27 @@ export default function YouTubeTV() {
           (item.liveStreamingDetails && !item.liveStreamingDetails.actualEndTime);
 
         const durationSec = parseDurationSeconds(item.contentDetails?.duration);
-        const durationStr = isLive
-          ? ""
-          : formatDuration(item.contentDetails?.duration) || (durationSec < 60 ? `0:${durationSec.toString().padStart(2, "0")}` : "12:45");
+        const hasShortsTag =
+          (item.snippet?.title?.toLowerCase().includes("#shorts") ||
+            item.snippet?.description?.toLowerCase().includes("#shorts")) ??
+          false;
+        const isUnder60s = !isLive && durationSec > 0 && durationSec < 60;
+        const isShort = isUnder60s || hasShortsTag || (item.contentDetails?.duration === "PT0S" && !isLive);
+
+        let durationStr = "";
+        if (isLive) {
+          durationStr = "";
+        } else if (durationSec > 0 && durationSec < 60) {
+          durationStr = `0:${durationSec.toString().padStart(2, "0")}`;
+        } else if (item.contentDetails?.duration) {
+          durationStr = formatDuration(item.contentDetails?.duration) || (isShort ? "0:45" : "12:45");
+        } else {
+          durationStr = isShort ? "0:45" : "12:45";
+        }
 
         const viewsStr = isLive
           ? `${formatViews(item.liveStreamingDetails?.concurrentViewers || item.statistics?.viewCount)} watching`
           : formatViews(item.statistics?.viewCount);
-
-        // Videos shorter than 60s classified as short
-        const isUnder60s = !isLive && durationSec > 0 && durationSec < 60;
-        const isShort = isUnder60s || (item.snippet?.title?.toLowerCase().includes("#shorts") ?? false) || (item.contentDetails?.duration === "PT0S" && !isLive);
 
         const watchedRec = watchRecords.find((r) => r.id === item.id);
         const watchPct = watchedRec
@@ -645,35 +689,24 @@ export default function YouTubeTV() {
   // ---------------------------------------------------------------------------
   const fetchBannerVideos = async (topic?: string, channel?: string) => {
     try {
-      const affinities = deriveWatchAffinities(watchRecords);
-      const topTopic = topic || affinities.primaryTopic || watchtimeTopic;
-      const topChannel = channel || affinities.primaryChannel || topWatchedChannel;
-      const query = topTopic
-        ? `${topTopic} hindi`
-        : topChannel
-        ? `${topChannel}`
-        : "hindi news tech comedy trending 2026";
+      const res = await fetch("/api/yt/home-feed");
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.items && data.items.length > 0) {
+          const ids = data.items.map((i: any) => i.id).filter(Boolean);
+          const hydrated = await hydrateVideoBatch(ids);
+          // Exclude shorts from hero banner, ensure valid Hindi/English, prioritize Hindi
+          const valid = hydrated
+            .filter((v) => !v.isShort && (v.durationSeconds === undefined || v.durationSeconds >= 60) && isValidHindiOrEnglish(v))
+            .sort((a, b) => getLanguagePriority(b) - getLanguagePriority(a));
 
-      const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=25&q=${encodeURIComponent(
-        query
-      )}&type=video&videoDuration=medium&relevanceLanguage=hi&regionCode=IN&key=${YOUTUBE_API_KEY}`;
-
-      const res = await fetch(url);
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data && data.items) {
-        const ids = data.items.map((i: any) => i.id?.videoId).filter(Boolean);
-        const hydrated = await hydrateVideoBatch(ids);
-        // Exclude shorts from hero banner, ensure valid Hindi/English, prioritize Hindi
-        const valid = hydrated
-          .filter((v) => !v.isShort && parseDurationSeconds(v.duration) >= 60 && isValidHindiOrEnglish(v))
-          .sort((a, b) => getLanguagePriority(b) - getLanguagePriority(a));
-
-        const unique15 = Array.from(new Map(valid.map((v) => [v.id, v])).values()).slice(0, 15);
-        if (unique15.length > 0) {
-          unique15.forEach((v) => seenVideoIdsRef.current.add(v.id));
-          setBannerVideos(unique15);
-          setHeroVideo(unique15[0]);
+          const unique15 = Array.from(new Map(valid.map((v) => [v.id, v])).values()).slice(0, 15);
+          if (unique15.length > 0) {
+            unique15.forEach((v) => seenVideoIdsRef.current.add(v.id));
+            setBannerVideos(unique15);
+            setHeroVideo(unique15[0]);
+            return;
+          }
         }
       }
     } catch (err) {
@@ -686,47 +719,43 @@ export default function YouTubeTV() {
   // ---------------------------------------------------------------------------
   const fetchLiveStreams = async () => {
     try {
-      // 1. News Live Streams (for Home & Live Page 60%)
-      const newsUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&eventType=live&type=video&maxResults=15&q=${encodeURIComponent(
-        "hindi news live aajtak abp news ndtv news24 india today live"
-      )}&relevanceLanguage=hi&regionCode=IN&key=${YOUTUBE_API_KEY}`;
+      // 1. Fetch real-time active live streams from server endpoint
+      const res = await fetch("/api/yt/live-streams");
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.items && data.items.length > 0) {
+          const liveList = data.items.map((v: any) => ({
+            ...v,
+            isLive: true
+          }));
 
-      // 2. Comedy Live Streams (for Live Page 20%)
-      const comedyUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&eventType=live&type=video&maxResults=8&q=${encodeURIComponent(
-        "hindi standup comedy live streaming comic live"
-      )}&relevanceLanguage=hi&regionCode=IN&key=${YOUTUBE_API_KEY}`;
+          const news = liveList.filter((v: any) => v.categoryTag === "News");
+          const comedy = liveList.filter((v: any) => v.categoryTag === "Comedy");
+          const movies = liveList.filter((v: any) => v.categoryTag === "Movies");
 
-      // 3. Movies Live Streams (for Live Page 20%)
-      const moviesUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&eventType=live&type=video&maxResults=8&q=${encodeURIComponent(
-        "hindi cinema movies live broadcast streaming"
-      )}&relevanceLanguage=hi&regionCode=IN&key=${YOUTUBE_API_KEY}`;
+          setLiveNewsVideos(news.length > 0 ? news : liveList);
+          setLiveComedyVideos(comedy.length > 0 ? comedy : liveList.slice(0, 4));
+          setLiveMoviesVideos(movies.length > 0 ? movies : liveList.slice(2, 6));
+          setLiveVideos(news.length > 0 ? news : liveList);
+          return;
+        }
+      }
 
-      const [nRes, cRes, mRes] = await Promise.allSettled([
-        fetch(newsUrl).then((r) => (r.ok ? r.json() : null)),
-        fetch(comedyUrl).then((r) => (r.ok ? r.json() : null)),
-        fetch(moviesUrl).then((r) => (r.ok ? r.json() : null))
-      ]);
-
-      const nIds = nRes.status === "fulfilled" && nRes.value?.items ? nRes.value.items.map((i: any) => i.id?.videoId).filter(Boolean) : [];
-      const cIds = cRes.status === "fulfilled" && cRes.value?.items ? cRes.value.items.map((i: any) => i.id?.videoId).filter(Boolean) : [];
-      const mIds = mRes.status === "fulfilled" && mRes.value?.items ? mRes.value.items.map((i: any) => i.id?.videoId).filter(Boolean) : [];
-
-      const [nHydrated, cHydrated, mHydrated] = await Promise.all([
-        hydrateVideoBatch(nIds),
-        hydrateVideoBatch(cIds),
-        hydrateVideoBatch(mIds)
-      ]);
-
-      const newsValid = nHydrated.filter(isValidHindiOrEnglish).map((v) => ({ ...v, isLive: true, categoryTag: "News" }));
-      const comedyValid = cHydrated.filter(isValidHindiOrEnglish).map((v) => ({ ...v, isLive: true, categoryTag: "Comedy" }));
-      const moviesValid = mHydrated.filter(isValidHindiOrEnglish).map((v) => ({ ...v, isLive: true, categoryTag: "Movies" }));
-
-      setLiveNewsVideos(newsValid);
-      setLiveComedyVideos(comedyValid);
-      setLiveMoviesVideos(moviesValid);
-
-      // Home live shelf strictly receives news!
-      setLiveVideos(newsValid);
+      // 2. Direct fallback to verified live channel stream IDs
+      const fallbackLiveIds = [
+        "BwuNTHm-BRA", // Aaj Tak
+        "nzasq87_s5Q", // ABP News
+        "xtFo8sGpS-k", // NDTV India
+        "-Xc3l4E9AkM", // India TV
+        "yMHE2K2zsKo", // News24
+        "lGU5Jynvgg4"  // Zee News
+      ];
+      const hydrated = await hydrateVideoBatch(fallbackLiveIds);
+      const liveList = hydrated.map((v) => ({ ...v, isLive: true, categoryTag: "News" }));
+      setLiveNewsVideos(liveList);
+      setLiveComedyVideos(liveList.slice(0, 2));
+      setLiveMoviesVideos(liveList.slice(2, 4));
+      setLiveVideos(liveList);
     } catch (err) {
       console.warn("Fetch live streams error:", err);
     }
@@ -737,26 +766,26 @@ export default function YouTubeTV() {
   // ---------------------------------------------------------------------------
   const fetchShortsFeed = async () => {
     try {
-      const affinities = deriveWatchAffinities(watchRecords);
-      const query = affinities.primaryTopic || affinities.primaryChannel || "trending";
-      const shortsUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=20&q=${encodeURIComponent(
-        query + " shorts"
-      )}&type=video&videoDuration=short&relevanceLanguage=hi&regionCode=IN&key=${YOUTUBE_API_KEY}`;
-
-      const shortsRes = await fetch(shortsUrl);
+      const shortsRes = await fetch("/api/yt/shorts");
+      let ids: string[] = [];
       if (shortsRes.ok) {
         const sData = await shortsRes.json();
-        if (sData && sData.items) {
-          const ids = sData.items.map((item: any) => item.id?.videoId || item.id).filter(Boolean);
-          const hydrated = await hydrateVideoBatch(ids);
-          const valid = hydrated
-            .filter((v) => isValidHindiOrEnglish(v))
-            .sort((a, b) => getLanguagePriority(b) - getLanguagePriority(a))
-            .map((v) => ({ ...v, isShort: true, badge: "Shorts" }));
-
-          setShortsFeed(valid);
-          if (sData.nextPageToken) setShortsNextPageToken(sData.nextPageToken);
+        if (sData && sData.items && sData.items.length > 0) {
+          ids = sData.items.map((item: any) => item.id).filter(Boolean);
         }
+      }
+      if (ids.length === 0) {
+        ids = ["hCQ1CLC6L6Y", "6WZ-Gz6xGCQ", "YH2gwSDjlWs", "pTiinsycY8Y", "0zALRFdVKMA", "LKIm_c7Me9Q", "SsVANESMNaY", "Aq1EWrrpGwI", "pzDRfya9hig", "fiuqNkg6rJI"];
+      }
+
+      const hydrated = await hydrateVideoBatch(ids);
+      const valid = hydrated
+        .filter((v) => isValidHindiOrEnglish(v))
+        .sort((a, b) => getLanguagePriority(b) - getLanguagePriority(a))
+        .map((v) => ({ ...v, isShort: true, badge: "Shorts" }));
+
+      if (valid.length > 0) {
+        setShortsFeed(valid);
       }
     } catch (err) {
       console.warn("Fetch shorts error:", err);
@@ -770,33 +799,33 @@ export default function YouTubeTV() {
     if (isFetchingUpcomingShorts) return;
     setIsFetchingUpcomingShorts(true);
     try {
-      const affinities = deriveWatchAffinities(watchRecords);
-      const query = affinities.primaryTopic || affinities.primaryChannel || "shorts comedy news facts";
-      const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=15&q=${encodeURIComponent(
-        query + " shorts"
-      )}&type=video&videoDuration=short&relevanceLanguage=hi&regionCode=IN&key=${YOUTUBE_API_KEY}`;
-
-      const res = await fetch(url);
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data && data.items) {
-        const ids = data.items.map((i: any) => i.id?.videoId).filter(Boolean);
-        const freshIds = ids.filter((id: string) => !seenVideoIdsRef.current.has(id));
-        const toHydrate = (freshIds.length > 0 ? freshIds : ids).slice(0, 8);
-        const hydrated = await hydrateVideoBatch(toHydrate);
-        const valid = hydrated
-          .filter((v) => isValidHindiOrEnglish(v))
-          .sort((a, b) => getLanguagePriority(b) - getLanguagePriority(a))
-          .map((v) => ({ ...v, isShort: true, badge: "Shorts" }));
-
-        if (valid.length > 0) {
-          setShortsCache((prev) => {
-            const existingIds = new Set(prev.map((s) => s.id));
-            const newShorts = valid.filter((s) => !existingIds.has(s.id)).slice(0, countToFetch);
-            newShorts.forEach((s) => seenVideoIdsRef.current.add(s.id));
-            return [...prev, ...newShorts];
-          });
+      const res = await fetch("/api/yt/shorts");
+      let ids: string[] = [];
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.items && data.items.length > 0) {
+          ids = data.items.map((i: any) => i.id).filter(Boolean);
         }
+      }
+      if (ids.length === 0) {
+        ids = ["hCQ1CLC6L6Y", "6WZ-Gz6xGCQ", "YH2gwSDjlWs", "pTiinsycY8Y", "0zALRFdVKMA", "LKIm_c7Me9Q", "SsVANESMNaY", "Aq1EWrrpGwI", "pzDRfya9hig", "fiuqNkg6rJI"];
+      }
+
+      const freshIds = ids.filter((id: string) => !seenVideoIdsRef.current.has(id));
+      const toHydrate = (freshIds.length > 0 ? freshIds : ids).slice(0, 8);
+      const hydrated = await hydrateVideoBatch(toHydrate);
+      const valid = hydrated
+        .filter((v) => isValidHindiOrEnglish(v))
+        .sort((a, b) => getLanguagePriority(b) - getLanguagePriority(a))
+        .map((v) => ({ ...v, isShort: true, badge: "Shorts" }));
+
+      if (valid.length > 0) {
+        setShortsCache((prev) => {
+          const existingIds = new Set(prev.map((s) => s.id));
+          const newShorts = valid.filter((s) => !existingIds.has(s.id)).slice(0, countToFetch);
+          newShorts.forEach((s) => seenVideoIdsRef.current.add(s.id));
+          return [...prev, ...newShorts];
+        });
       }
     } catch (err) {
       console.warn("Fetch upcoming shorts error:", err);
@@ -861,7 +890,7 @@ export default function YouTubeTV() {
     if (isInitial) setIsRefreshing(true);
 
     const affinities = deriveWatchAffinities(watchRecords);
-    const { primaryChannel, primaryTopic, affinityQueries } = affinities;
+    const { primaryChannel, primaryTopic } = affinities;
     setTopWatchedChannel(primaryChannel);
     setWatchtimeTopic(primaryTopic);
 
@@ -872,60 +901,43 @@ export default function YouTubeTV() {
 
     try {
       refreshCounterRef.current += 1;
-      affinityQueryIndexRef.current = 0;
-      queryPageTokensRef.current = {};
+      let items: any[] = [];
+      let nextToken = "";
 
-      const count = refreshCounterRef.current;
-      const orderOptions = ["relevance", "date", "viewCount", "rating"];
-      const order = orderOptions[count % orderOptions.length];
-
-      const queryA = affinityQueries[0] || DYNAMIC_DISCOVERY_SEEDS[0];
-      const queryB = affinityQueries[1] || DYNAMIC_DISCOVERY_SEEDS[1];
-
-      const urlA = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=15&q=${encodeURIComponent(
-        queryA
-      )}&order=${order}&type=video&relevanceLanguage=hi&regionCode=IN&key=${YOUTUBE_API_KEY}`;
-
-      const urlB = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=15&q=${encodeURIComponent(
-        queryB
-      )}&order=${order}&type=video&relevanceLanguage=hi&regionCode=IN&key=${YOUTUBE_API_KEY}`;
-
-      const [resA, resB] = await Promise.allSettled([
-        fetch(urlA).then((r) => (r.ok ? r.json() : null)),
-        fetch(urlB).then((r) => (r.ok ? r.json() : null))
-      ]);
-
-      if (resA.status === "fulfilled" && resA.value?.nextPageToken) {
-        queryPageTokensRef.current[queryA] = resA.value.nextPageToken;
-      }
-      if (resB.status === "fulfilled" && resB.value?.nextPageToken) {
-        queryPageTokensRef.current[queryB] = resB.value.nextPageToken;
+      const res = await fetch("/api/yt/home-feed");
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.items && data.items.length > 0) {
+          items = data.items;
+          nextToken = data.nextPageToken || "";
+        }
       }
 
-      const idsA = resA.status === "fulfilled" && resA.value?.items ? resA.value.items.map((i: any) => i.id?.videoId).filter(Boolean) : [];
-      const idsB = resB.status === "fulfilled" && resB.value?.items ? resB.value.items.map((i: any) => i.id?.videoId).filter(Boolean) : [];
-
-      const combinedCandidates: string[] = [];
-      const maxLen = Math.max(idsA.length, idsB.length);
-      for (let i = 0; i < maxLen; i++) {
-        if (idsA[i]) combinedCandidates.push(idsA[i]);
-        if (idsB[i]) combinedCandidates.push(idsB[i]);
+      if (items.length === 0) {
+        const directUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics,liveStreamingDetails&chart=mostPopular&regionCode=IN&maxResults=24&key=${YOUTUBE_API_KEY}`;
+        const dRes = await fetch(directUrl);
+        if (dRes.ok) {
+          const dData = await dRes.json();
+          if (dData && dData.items) {
+            items = dData.items;
+            nextToken = dData.nextPageToken || "";
+          }
+        }
       }
 
-      // Strict global deduplication: no repeated videos in FYP
-      const freshCandidates = combinedCandidates.filter((id) => !seenVideoIdsRef.current.has(id));
-      const chosenIds = (freshCandidates.length >= 10 ? freshCandidates : combinedCandidates).slice(0, 25);
-      chosenIds.forEach((id) => seenVideoIdsRef.current.add(id));
+      if (items.length > 0) {
+        setFeedPageToken(nextToken);
+        const ids = items.map((i: any) => i.id).filter(Boolean);
+        const hydrated = await hydrateVideoBatch(ids);
+        const ranked = hydrated
+          .filter(isValidHindiOrEnglish)
+          .sort((a, b) => getLanguagePriority(b) - getLanguagePriority(a));
 
-      const hydrated = await hydrateVideoBatch(chosenIds);
-      // Sort so Hindi is prioritized over English (Hindi > English)
-      const ranked = hydrated
-        .filter(isValidHindiOrEnglish)
-        .sort((a, b) => getLanguagePriority(b) - getLanguagePriority(a));
-
-      if (ranked.length > 0) {
-        setHomeFeed(ranked);
-        setWatchtimeSuggestions(ranked.slice(0, 8));
+        if (ranked.length > 0) {
+          setHomeFeed(ranked);
+          setWatchtimeSuggestions(ranked.slice(0, 8));
+          ranked.forEach((v) => seenVideoIdsRef.current.add(v.id));
+        }
       }
 
       if (isInitial) {
@@ -950,46 +962,50 @@ export default function YouTubeTV() {
     setIsLoadingMore(true);
 
     try {
-      affinityQueryIndexRef.current += 1;
-      const affinities = deriveWatchAffinities(watchRecords);
-      const { affinityQueries } = affinities;
+      const pageToken = feedPageToken;
+      let url = `/api/yt/home-feed?pageToken=${encodeURIComponent(pageToken)}`;
+      let res = await fetch(url);
+      let items: any[] = [];
+      let nextToken = "";
 
-      const query = affinityQueries[affinityQueryIndexRef.current % affinityQueries.length];
-      const pageToken = queryPageTokensRef.current[query] || "";
-
-      const count = affinityQueryIndexRef.current;
-      const orderOptions = ["relevance", "date", "viewCount", "rating"];
-      const order = orderOptions[count % orderOptions.length];
-
-      const searchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=25&q=${encodeURIComponent(
-        query
-      )}&order=${order}&pageToken=${pageToken}&type=video&relevanceLanguage=hi&regionCode=IN&key=${YOUTUBE_API_KEY}`;
-
-      const sRes = await fetch(searchUrl);
-      if (sRes.ok) {
-        const sData = await sRes.json();
-        if (sData && sData.items) {
-          if (sData.nextPageToken) {
-            queryPageTokensRef.current[query] = sData.nextPageToken;
-          }
-          const ids = sData.items.map((i: any) => i.id?.videoId).filter(Boolean);
-          const freshUniqueIds = ids.filter((id: string) => !seenVideoIdsRef.current.has(id));
-
-          const toAdd = freshUniqueIds.slice(0, 20);
-          toAdd.forEach((id: string) => seenVideoIdsRef.current.add(id));
-
-          const hydrated = await hydrateVideoBatch(toAdd);
-          const ranked = hydrated
-            .filter(isValidHindiOrEnglish)
-            .sort((a, b) => getLanguagePriority(b) - getLanguagePriority(a));
-
-          setHomeFeed((prev) => {
-            const existing = new Set(prev.map((v) => v.id));
-            const filtered = ranked.filter((v) => !existing.has(v.id));
-            return [...prev, ...filtered];
-          });
-          triggerToast(`✨ +${ranked.length} videos loaded`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.items && data.items.length > 0) {
+          items = data.items;
+          nextToken = data.nextPageToken || "";
         }
+      }
+
+      if (items.length === 0) {
+        const directUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics,liveStreamingDetails&chart=mostPopular&regionCode=IN&maxResults=24&pageToken=${encodeURIComponent(pageToken)}&key=${YOUTUBE_API_KEY}`;
+        const dRes = await fetch(directUrl);
+        if (dRes.ok) {
+          const dData = await dRes.json();
+          if (dData && dData.items) {
+            items = dData.items;
+            nextToken = dData.nextPageToken || "";
+          }
+        }
+      }
+
+      if (items.length > 0) {
+        setFeedPageToken(nextToken);
+        const ids = items.map((i: any) => i.id).filter(Boolean);
+        const freshUniqueIds = ids.filter((id: string) => !seenVideoIdsRef.current.has(id));
+        const toAdd = freshUniqueIds.length > 0 ? freshUniqueIds : ids;
+        toAdd.forEach((id: string) => seenVideoIdsRef.current.add(id));
+
+        const hydrated = await hydrateVideoBatch(toAdd);
+        const ranked = hydrated
+          .filter(isValidHindiOrEnglish)
+          .sort((a, b) => getLanguagePriority(b) - getLanguagePriority(a));
+
+        setHomeFeed((prev) => {
+          const existing = new Set(prev.map((v) => v.id));
+          const filtered = ranked.filter((v) => !existing.has(v.id));
+          return [...prev, ...filtered];
+        });
+        triggerToast(`✨ +${ranked.length} videos loaded`);
       }
     } catch (err) {
       console.warn("Infinite scroll load error:", err);
@@ -1005,13 +1021,28 @@ export default function YouTubeTV() {
           loadMoreFeed();
         }
       },
-      { rootMargin: "350px" }
+      { rootMargin: "600px" }
     );
 
     if (loadMoreHomeTriggerRef.current) {
       observer.observe(loadMoreHomeTriggerRef.current);
     }
-    return () => observer.disconnect();
+
+    const handleScroll = () => {
+      if (isLoadingMore || activeNav !== "Home") return;
+      const scrollHeight = document.documentElement.scrollHeight;
+      const scrollTop = window.scrollY || document.documentElement.scrollTop;
+      const clientHeight = window.innerHeight;
+      if (scrollHeight - scrollTop - clientHeight < 800) {
+        loadMoreFeed();
+      }
+    };
+    window.addEventListener("scroll", handleScroll, { passive: true });
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scroll", handleScroll);
+    };
   }, [isLoadingMore, feedPageToken, activeNav]);
 
   // ---------------------------------------------------------------------------
@@ -1023,7 +1054,7 @@ export default function YouTubeTV() {
     const count = refreshCounterRef.current;
 
     const affinities = deriveWatchAffinities(watchRecords);
-    const { primaryChannel, primaryTopic, affinityQueries } = affinities;
+    const { primaryChannel, primaryTopic } = affinities;
 
     setTopWatchedChannel(primaryChannel);
     setWatchtimeTopic(primaryTopic);
@@ -1033,77 +1064,30 @@ export default function YouTubeTV() {
     fetchLiveStreams();
     fetchShortsFeed();
 
-    triggerToast(
-      `✨ Refreshing feed for ${primaryTopic ? `#${primaryTopic}` : primaryChannel ? primaryChannel : "you"}...`
-    );
+    triggerToast(`✨ Refreshing feed...`);
 
     try {
-      affinityQueryIndexRef.current = 0;
-      queryPageTokensRef.current = {};
+      // Rotate categories across refreshes: General, Science, Gaming, Music, Entertainment, People/Blogs, Comedy, Sports
+      const rotateCategories = ["", "28", "20", "10", "24", "22", "23", "17"];
+      const cat = rotateCategories[count % rotateCategories.length];
+      const feedUrl = cat ? `/api/yt/home-feed?videoCategoryId=${cat}` : `/api/yt/home-feed`;
+      const res = await fetch(feedUrl);
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.items && data.items.length > 0) {
+          setFeedPageToken(data.nextPageToken || "");
+          const ids = data.items.map((i: any) => i.id).filter(Boolean);
+          const freshHydrated = await hydrateVideoBatch(ids);
+          const ranked = freshHydrated
+            .filter(isValidHindiOrEnglish)
+            .sort((a, b) => getLanguagePriority(b) - getLanguagePriority(a));
 
-      const seedIdxA = (count * 2) % affinityQueries.length;
-      const seedIdxB = (count * 2 + 1) % affinityQueries.length;
-      const seedA = affinityQueries[seedIdxA];
-      const seedB = affinityQueries[seedIdxB];
-
-      const orderOptions = ["relevance", "date", "viewCount", "rating"];
-      const order = orderOptions[count % orderOptions.length];
-
-      const urlA = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=15&q=${encodeURIComponent(
-        seedA
-      )}&order=${order}&type=video&relevanceLanguage=hi&regionCode=IN&key=${YOUTUBE_API_KEY}`;
-
-      const urlB = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=15&q=${encodeURIComponent(
-        seedB
-      )}&order=${order}&type=video&relevanceLanguage=hi&regionCode=IN&key=${YOUTUBE_API_KEY}`;
-
-      const [resA, resB] = await Promise.allSettled([
-        fetch(urlA).then((r) => (r.ok ? r.json() : null)),
-        fetch(urlB).then((r) => (r.ok ? r.json() : null))
-      ]);
-
-      if (resA.status === "fulfilled" && resA.value?.nextPageToken) {
-        queryPageTokensRef.current[seedA] = resA.value.nextPageToken;
-      }
-      if (resB.status === "fulfilled" && resB.value?.nextPageToken) {
-        queryPageTokensRef.current[seedB] = resB.value.nextPageToken;
-      }
-
-      const listA: string[] = resA.status === "fulfilled" && resA.value?.items ? resA.value.items.map((i: any) => i.id?.videoId).filter(Boolean) : [];
-      const listB: string[] = resB.status === "fulfilled" && resB.value?.items ? resB.value.items.map((i: any) => i.id?.videoId).filter(Boolean) : [];
-
-      const combinedCandidates: string[] = [];
-      const maxLen = Math.max(listA.length, listB.length);
-      for (let i = 0; i < maxLen; i++) {
-        if (listA[i]) combinedCandidates.push(listA[i]);
-        if (listB[i]) combinedCandidates.push(listB[i]);
-      }
-
-      // Guarantee zero repeat videos in FYP
-      const currentIds = new Set(homeFeed.map((v) => v.id));
-      let newCandidateIds = combinedCandidates.filter(
-        (id) => !currentIds.has(id) && !seenVideoIdsRef.current.has(id)
-      );
-
-      if (newCandidateIds.length < 10) {
-        newCandidateIds = combinedCandidates.filter((id) => !currentIds.has(id));
-      }
-      if (newCandidateIds.length === 0) {
-        newCandidateIds = combinedCandidates;
-      }
-
-      const unique20 = Array.from(new Set(newCandidateIds)).slice(0, 20);
-      unique20.forEach((id) => seenVideoIdsRef.current.add(id));
-
-      const freshHydrated = await hydrateVideoBatch(unique20);
-      const ranked = freshHydrated
-        .filter(isValidHindiOrEnglish)
-        .sort((a, b) => getLanguagePriority(b) - getLanguagePriority(a));
-
-      if (ranked.length > 0) {
-        setWatchtimeSuggestions(ranked.slice(0, 8));
-        setHomeFeed(ranked);
-        triggerToast(`✨ Loaded ${ranked.length} fresh videos`);
+          if (ranked.length > 0) {
+            setWatchtimeSuggestions(ranked.slice(0, 8));
+            setHomeFeed(ranked);
+            triggerToast(`✨ Loaded ${ranked.length} fresh videos`);
+          }
+        }
       }
     } catch (err) {
       console.warn("Refresh error:", err);
@@ -1115,14 +1099,21 @@ export default function YouTubeTV() {
   // Format Filter Click
   const handleFormatSelect = async (formatLabel: string, formatId: string) => {
     setActiveFormat(formatLabel);
+    setSearchResults([]);
+    setSearchOpen(false);
     if (formatLabel === "Shorts") {
       setActiveNav("Shorts");
+      if (shortsCache.length === 0 && shortsFeed.length > 0) {
+        setShortsCache(shortsFeed.slice(0, 5));
+        setActiveShortIdx(0);
+      }
       return;
     }
     if (formatLabel === "Live Now") {
       setActiveNav("Live");
       return;
     }
+    setActiveNav("Home");
     if (formatLabel === "All") {
       fetchDynamicHomeFeed();
       return;
@@ -1130,36 +1121,68 @@ export default function YouTubeTV() {
 
     setIsRefreshing(true);
     try {
-      let url = "";
-      if (!formatId.includes(" ")) {
-        url = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics,liveStreamingDetails&chart=mostPopular&videoCategoryId=${formatId}&regionCode=IN&relevanceLanguage=hi&maxResults=24&key=${YOUTUBE_API_KEY}`;
-        const res = await fetch(url);
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data.items) {
-            const ids = data.items.map((i: any) => i.id).filter(Boolean);
+      if (formatLabel === "Podcasts" || formatId === "podcasts") {
+        const pRes = await fetch("/api/yt/podcasts");
+        if (pRes.ok) {
+          const pData = await pRes.json();
+          if (pData && pData.items && pData.items.length > 0) {
+            const ids = pData.items.map((i: any) => i.id).filter(Boolean);
             const hydrated = await hydrateVideoBatch(ids);
             const ranked = hydrated
               .filter(isValidHindiOrEnglish)
               .sort((a, b) => getLanguagePriority(b) - getLanguagePriority(a));
             setHomeFeed(ranked);
+            triggerToast(`🎙️ Loaded ${ranked.length} podcasts`);
+            return;
           }
         }
-      } else {
-        const searchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=24&q=${encodeURIComponent(
-          formatId
-        )}&type=video&regionCode=IN&relevanceLanguage=hi&key=${YOUTUBE_API_KEY}`;
-        const sRes = await fetch(searchUrl);
-        if (sRes.ok) {
-          const sData = await sRes.json();
-          if (sData && sData.items) {
-            const ids = sData.items.map((i: any) => i.id?.videoId).filter(Boolean);
+        const podcastFallbackIds = [
+          "0XStJayUrUY", "WnYgRL456ps", "gfCg5srOjN0", "ZMg5MbaXmcw",
+          "_5rODK60oyA", "9j8yJLeBzDo", "4SB7jggQevw", "axHhfyjkDPA",
+          "ytI2t4uh4LE", "OkFz7ErQm1U"
+        ];
+        const hydrated = await hydrateVideoBatch(podcastFallbackIds);
+        setHomeFeed(hydrated);
+        triggerToast(`🎙️ Loaded ${hydrated.length} podcasts`);
+        return;
+      }
+
+      if (formatLabel === "Nature & 4K" || formatId === "nature") {
+        const nRes = await fetch("/api/yt/nature");
+        if (nRes.ok) {
+          const nData = await nRes.json();
+          if (nData && nData.items && nData.items.length > 0) {
+            const ids = nData.items.map((i: any) => i.id).filter(Boolean);
             const hydrated = await hydrateVideoBatch(ids);
-            const ranked = hydrated
-              .filter(isValidHindiOrEnglish)
-              .sort((a, b) => getLanguagePriority(b) - getLanguagePriority(a));
-            setHomeFeed(ranked);
+            setHomeFeed(hydrated);
+            triggerToast(`🌿 Loaded ${hydrated.length} Nature & 4K videos`);
+            return;
           }
+        }
+        const natureFallbackIds = [
+          "LXb3EKWsInQ", "BHACKCNDMW8", "N1-Jmq7BLFE", "linlz7-Pnvw",
+          "K1QICrgxTjA", "tO01J-M3g0U", "7PIji8OubXU", "3PZ65s2qLTE",
+          "L_LUpnjgPso", "ysz5S6PUM-U", "SuPG2fvyKAU", "SUSs2Dg8noc"
+        ];
+        const hydrated = await hydrateVideoBatch(natureFallbackIds);
+        setHomeFeed(hydrated);
+        triggerToast(`🌿 Loaded ${hydrated.length} Nature & 4K videos`);
+        return;
+      }
+
+      // Numeric YouTube category ID (e.g. 28, 20, 10, 24)
+      const catUrl = `/api/yt/home-feed?videoCategoryId=${formatId}`;
+      const res = await fetch(catUrl);
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.items && data.items.length > 0) {
+          const ids = data.items.map((i: any) => i.id).filter(Boolean);
+          const hydrated = await hydrateVideoBatch(ids);
+          const ranked = hydrated
+            .filter(isValidHindiOrEnglish)
+            .sort((a, b) => getLanguagePriority(b) - getLanguagePriority(a));
+          setHomeFeed(ranked);
+          triggerToast(`✨ Loaded ${ranked.length} ${formatLabel} videos`);
         }
       }
     } catch (err) {
@@ -1227,6 +1250,25 @@ export default function YouTubeTV() {
   };
 
   const playVideo = (video: YtVideo, playlist?: YtVideo[]) => {
+    const isVideoShort =
+      video.isShort ||
+      (video.durationSeconds !== undefined && video.durationSeconds > 0 && video.durationSeconds < 60);
+
+    if (isVideoShort) {
+      const pool =
+        shortsFeed.length > 0
+          ? shortsFeed
+          : shortsCache.length > 0
+          ? shortsCache
+          : [];
+      const otherShorts = pool.filter((s) => s.id !== video.id).slice(0, 4);
+      setShortsCache([{ ...video, isShort: true }, ...otherShorts]);
+      setActiveShortIdx(0);
+      setActiveNav("Shorts");
+      setPlayingVideo(null);
+      return;
+    }
+
     if (playingVideo && currentSessionWatchSec > 0) {
       syncWatchRecord(playingVideo, currentSessionWatchSec);
     }
@@ -1243,7 +1285,7 @@ export default function YouTubeTV() {
     setCurrentTime(0);
     setCurrentSessionWatchSec(0);
     setIsPlaying(true);
-    setShowControls(true);
+    handlePlayerActivity();
   };
 
   const playNextVideo = () => {
@@ -1370,11 +1412,15 @@ export default function YouTubeTV() {
         e.preventDefault();
         playPrevVideo();
       }
+
+      if (playingVideo) {
+        handlePlayerActivity();
+      }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [playingVideo, isMiniplayer, searchOpen, isPlaying, currentTime, ccEnabled, speedMenuOpen, qualityMenuOpen, showControls]);
+  }, [playingVideo, isMiniplayer, searchOpen, isPlaying, currentTime, ccEnabled, speedMenuOpen, qualityMenuOpen, showControls, handlePlayerActivity]);
 
   // Toggle Like
   const toggleLike = (video: YtVideo) => {
@@ -1390,13 +1436,14 @@ export default function YouTubeTV() {
   };
 
   // ---------------------------------------------------------------------------
-  // SEARCH HANDLER (Searches both LIVE streams & regular videos, ensures duration)
+  // SEARCH HANDLER: Unlimited search results, live streams first, exact duration
   // ---------------------------------------------------------------------------
   const handleSearchSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!searchQuery.trim()) return;
 
     setIsSearching(true);
+    setSearchNextPageToken("");
     try {
       // 1. Search for live events matching query
       const liveSearchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&eventType=live&type=video&maxResults=8&q=${encodeURIComponent(
@@ -1431,6 +1478,11 @@ export default function YouTubeTV() {
       if (genRes && genRes.ok) {
         const genData = await genRes.json();
         if (genData && genData.items) {
+          if (genData.nextPageToken) {
+            setSearchNextPageToken(genData.nextPageToken);
+          } else {
+            setSearchNextPageToken("");
+          }
           genData.items.forEach((item: any) => {
             if (item.id?.videoId && !liveIdSet.has(item.id.videoId)) {
               orderedIds.push(item.id.videoId);
@@ -1454,6 +1506,54 @@ export default function YouTubeTV() {
       setIsSearching(false);
     }
   };
+
+  // Unlimited Search Infinite Scroll loader
+  const loadMoreSearchResults = async () => {
+    if (isSearchingMore || !searchNextPageToken || !searchQuery.trim()) return;
+    setIsSearchingMore(true);
+    try {
+      const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=24&q=${encodeURIComponent(
+        searchQuery
+      )}&pageToken=${searchNextPageToken}&relevanceLanguage=hi&regionCode=IN&key=${YOUTUBE_API_KEY}`;
+      const res = await fetch(url);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.items) {
+        setSearchNextPageToken(data.nextPageToken || "");
+        const ids = data.items.map((i: any) => i.id?.videoId).filter(Boolean);
+        const freshIds = ids.filter((id: string) => !seenVideoIdsRef.current.has(id));
+        const toHydrate = freshIds.length > 0 ? freshIds : ids;
+        const hydrated = await hydrateVideoBatch(toHydrate);
+        const valid = hydrated.filter(isValidHindiOrEnglish);
+        valid.forEach((v) => seenVideoIdsRef.current.add(v.id));
+
+        setSearchResults((prev) => {
+          const existingMap = new Map(prev.map((v) => [v.id, v]));
+          valid.forEach((v) => existingMap.set(v.id, v));
+          return Array.from(existingMap.values());
+        });
+      }
+    } catch (err) {
+      console.warn("Load more search error:", err);
+    } finally {
+      setIsSearchingMore(false);
+    }
+  };
+
+  // IntersectionObserver for Unlimited Search Results
+  useEffect(() => {
+    if (!loadMoreSearchTriggerRef.current || !searchNextPageToken || isSearchingMore || activeNav !== "Search") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting) {
+          loadMoreSearchResults();
+        }
+      },
+      { threshold: 0.1, rootMargin: "600px" }
+    );
+    observer.observe(loadMoreSearchTriggerRef.current);
+    return () => observer.disconnect();
+  }, [searchNextPageToken, isSearchingMore, activeNav, searchQuery]);
 
   return (
     <main
@@ -1557,7 +1657,14 @@ export default function YouTubeTV() {
                   return;
                 }
                 setActiveNav(label);
-                if (label === "Home") setSearchResults([]);
+                setSearchResults([]);
+                setSearchOpen(false);
+                if (label === "Shorts") {
+                  if (shortsCache.length === 0 && shortsFeed.length > 0) {
+                    setShortsCache(shortsFeed.slice(0, 5));
+                    setActiveShortIdx(0);
+                  }
+                }
               }}
             >
               <Icon size={16} />
@@ -1686,9 +1793,16 @@ export default function YouTubeTV() {
         </div>
       )}
 
-      {/* Dynamic Sleek AI Hero Carousel Banner (15 Videos, 5s Auto-scroll, Nav Buttons) */}
-      {activeNav === "Home" && bannerVideos.length > 0 && (() => {
-        const currentBannerVideo = bannerVideos[bannerIndex] || bannerVideos[0];
+      {/* Dynamic Sleek AI Hero Carousel Banner (15 Videos, 5s Auto-scroll, Nav Buttons, with instant Home Feed fallback) */}
+      {activeNav === "Home" && (bannerVideos.length > 0 || homeFeed.length > 0) && (() => {
+        const bannerList =
+          bannerVideos.length > 0
+            ? bannerVideos
+            : homeFeed
+                .filter((v) => !v.isShort && (v.durationSeconds === undefined || v.durationSeconds >= 60))
+                .slice(0, 15);
+        if (bannerList.length === 0) return null;
+        const currentBannerVideo = bannerList[bannerIndex % bannerList.length] || bannerList[0];
         const displayTopic = watchtimeTopic || topWatchedChannel || "Top For You";
         return (
           <section
@@ -1701,7 +1815,7 @@ export default function YouTubeTV() {
             <button
               type="button"
               className="yt-tv-hero-nav-btn yt-tv-hero-nav-left"
-              onClick={() => setBannerIndex((prev) => (prev > 0 ? prev - 1 : bannerVideos.length - 1))}
+              onClick={() => setBannerIndex((prev) => (prev > 0 ? prev - 1 : bannerList.length - 1))}
               aria-label="Previous slide"
             >
               <ChevronLeft size={22} />
@@ -1709,7 +1823,7 @@ export default function YouTubeTV() {
             <button
               type="button"
               className="yt-tv-hero-nav-btn yt-tv-hero-nav-right"
-              onClick={() => setBannerIndex((prev) => (prev + 1) % bannerVideos.length)}
+              onClick={() => setBannerIndex((prev) => (prev + 1) % bannerList.length)}
               aria-label="Next slide"
             >
               <ChevronRight size={22} />
@@ -1728,7 +1842,7 @@ export default function YouTubeTV() {
                 <button
                   className="yt-tv-watch"
                   type="button"
-                  onClick={() => playVideo(currentBannerVideo, bannerVideos)}
+                  onClick={() => playVideo(currentBannerVideo, bannerList)}
                 >
                   <Play size={16} fill="currentColor" /> Watch Now
                 </button>
@@ -1744,16 +1858,16 @@ export default function YouTubeTV() {
 
             {/* Dots and Slide Counter */}
             <div className="yt-tv-hero-progress">
-              {bannerVideos.slice(0, 15).map((v, idx) => (
+              {bannerList.slice(0, 15).map((v, idx) => (
                 <button
                   key={v.id + "-dot-" + idx}
                   type="button"
-                  className={`yt-tv-hero-dot ${bannerIndex === idx ? "is-active" : ""}`}
+                  className={`yt-tv-hero-dot ${(bannerIndex % bannerList.length) === idx ? "is-active" : ""}`}
                   onClick={() => setBannerIndex(idx)}
                   aria-label={`Slide ${idx + 1}`}
                 />
               ))}
-              <span className="yt-tv-hero-counter">{bannerIndex + 1} / {bannerVideos.length}</span>
+              <span className="yt-tv-hero-counter">{(bannerIndex % bannerList.length) + 1} / {bannerList.length}</span>
             </div>
           </section>
         );
@@ -1761,76 +1875,105 @@ export default function YouTubeTV() {
 
       {/* Dynamic Content Rails */}
       <div className="yt-tv-content">
-        {/* Search Results (Live Streams shown at top + exact duration on every card) */}
-        {searchResults.length > 0 && (
+        {/* Search Results: Unlimited pagination, live streams first, bold red duration badges */}
+        {activeNav === "Search" && searchResults.length > 0 && (
           <section className="yt-tv-section">
             <div className="yt-tv-section-head">
               <h2>
                 Search Results for "{searchQuery}" ({searchResults.length} videos)
               </h2>
-              <button type="button" onClick={() => setSearchResults([])}>
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchResults([]);
+                  setActiveNav("Home");
+                }}
+              >
                 Clear <span>✕</span>
               </button>
             </div>
             <div className="yt-tv-card-row">
-              {searchResults.map((video, idx) => (
-                <button
-                  key={video.id + "-search-" + idx}
-                  type="button"
-                  className="yt-tv-card"
-                  onClick={() => playVideo(video, searchResults)}
-                >
-                  <div
-                    className="yt-tv-thumb"
-                    style={{ backgroundImage: `url("${video.thumbnail}")` }}
+              {searchResults.map((video, idx) => {
+                const isShortDuration = video.isShort || (video.durationSeconds !== undefined && video.durationSeconds > 0 && video.durationSeconds < 60);
+                return (
+                  <button
+                    key={video.id + "-search-" + idx}
+                    type="button"
+                    className="yt-tv-card"
+                    onClick={() => playVideo(video, searchResults)}
                   >
-                    <span className="yt-tv-thumb-play">
-                      <Play size={16} fill="currentColor" />
-                    </span>
-                    {/* Duration badge or Live badge on every single thumbnail */}
-                    {video.isLive ? (
-                      <span className="yt-tv-live-badge">
-                        <span className="yt-tv-live-dot" /> LIVE
+                    <div
+                      className="yt-tv-thumb"
+                      style={{ backgroundImage: `url("${video.thumbnail}")` }}
+                    >
+                      <span className="yt-tv-thumb-play">
+                        <Play size={16} fill="currentColor" />
                       </span>
-                    ) : (
-                      <span
-                        className={`yt-tv-duration-badge ${video.isShort || (video.durationSeconds !== undefined && video.durationSeconds < 60) ? "is-short-duration-red" : ""}`}
-                      >
-                        {video.duration || (video.durationSeconds ? `0:${video.durationSeconds}` : "14:20")}
-                      </span>
-                    )}
-                  </div>
-                  <div className="yt-tv-card-meta">
-                    <div className="yt-tv-avatar-circle">
-                      {channelAvatars[video.channelId || ""] || video.channelAvatar ? (
-                        <img
-                          className="yt-tv-avatar-img"
-                          src={channelAvatars[video.channelId || ""] || video.channelAvatar}
-                          alt={video.channelTitle}
-                          onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).style.display = "none";
-                          }}
-                        />
+                      {/* Duration badge or Live badge on every single thumbnail */}
+                      {video.isLive ? (
+                        <span className="yt-tv-live-badge">
+                          <span className="yt-tv-live-dot" /> LIVE
+                        </span>
                       ) : (
-                        (video.channelTitle || "Y")[0].toUpperCase()
+                        <span
+                          className={`yt-tv-duration-badge ${isShortDuration ? "is-short-duration-red" : ""}`}
+                        >
+                          {video.duration || (video.durationSeconds ? `0:${video.durationSeconds}` : "14:20")}
+                        </span>
                       )}
                     </div>
-                    <div className="yt-tv-meta-body">
-                      <h3 className="yt-tv-video-title">{video.title}</h3>
-                      <div className="yt-tv-channel-name">{video.channelTitle}</div>
-                      <div className="yt-tv-meta-details">
-                        <span className="yt-tv-views">{video.views || (video.isLive ? "Live now" : "Video")}</span>
-                        {video.timeAgo && (
-                          <>
-                            <span className="yt-tv-dot-separator">•</span>
-                            <span className="yt-tv-time-ago">{video.timeAgo}</span>
-                          </>
+                    <div className="yt-tv-card-meta">
+                      <div className="yt-tv-avatar-circle">
+                        {channelAvatars[video.channelId || ""] || video.channelAvatar ? (
+                          <img
+                            className="yt-tv-avatar-img"
+                            src={channelAvatars[video.channelId || ""] || video.channelAvatar}
+                            alt={video.channelTitle}
+                            onError={(e) => {
+                              (e.currentTarget as HTMLImageElement).style.display = "none";
+                            }}
+                          />
+                        ) : (
+                          (video.channelTitle || "Y")[0].toUpperCase()
                         )}
                       </div>
+                      <div className="yt-tv-meta-body">
+                        <h3 className="yt-tv-video-title">{video.title}</h3>
+                        <div className="yt-tv-channel-name">{video.channelTitle}</div>
+                        <div className="yt-tv-meta-details">
+                          <span className="yt-tv-views">{video.views || (video.isLive ? "Live now" : "Video")}</span>
+                          {video.timeAgo && (
+                            <>
+                              <span className="yt-tv-dot-separator">•</span>
+                              <span className="yt-tv-time-ago">{video.timeAgo}</span>
+                            </>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                  </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Unlimited Search Loading Sentinel & Button */}
+            <div ref={loadMoreSearchTriggerRef} style={{ padding: "28px 0", textAlign: "center" }}>
+              {isSearchingMore && (
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "10px", color: "rgba(255,255,255,0.7)" }}>
+                  <Loader2 className="animate-spin" size={24} color="#ff1f2d" />
+                  <span>Loading more search results...</span>
+                </div>
+              )}
+              {!isSearchingMore && searchNextPageToken && (
+                <button
+                  type="button"
+                  className="yt-tv-senior-toggle-btn is-active"
+                  style={{ minHeight: "44px", padding: "0 28px", fontSize: "14px", margin: "10px auto" }}
+                  onClick={loadMoreSearchResults}
+                >
+                  Load More Results <span>↓</span>
                 </button>
-              ))}
+              )}
             </div>
             <div className="yt-tv-divider" />
           </section>
@@ -2160,7 +2303,11 @@ export default function YouTubeTV() {
                             <span className="yt-tv-live-dot" /> LIVE
                           </span>
                         ) : (
-                          <span className="yt-tv-duration-badge">{record.duration || "14:20"}</span>
+                          <span
+                            className={`yt-tv-duration-badge ${(record.durationSeconds && record.durationSeconds < 60) || parseDurationSeconds(record.duration) < 60 ? "is-short-duration-red" : ""}`}
+                          >
+                            {record.duration || "14:20"}
+                          </span>
                         )}
                         <div
                           className="yt-tv-watch-line"
@@ -2478,7 +2625,7 @@ export default function YouTubeTV() {
       {/* Footer */}
       <footer className="yt-tv-footer">
         <span>YouTube TV · Live Streams & Durations Active · Powered Live by YouTube Data API v3</span>
-        <span>Space: Play/Pause · M: Miniplayer · H: Hide/Show Controls · C: CC · ←/→: ±10s · N/P: Next/Prev</span>
+        <span>Space: Play/Pause · M: Miniplayer · Esc: Back/Close · ←/→: ±10s · N/P: Next/Prev</span>
       </footer>
 
       {/* ============================================================= */}
@@ -2546,45 +2693,28 @@ export default function YouTubeTV() {
               />
             </div>
           ) : (
-            /* Full-Bleed In-App TV Video Player Modal */
+            /* Full-Bleed In-App TV Video Player Modal: Native YouTube Player Controls Only */
             <div
+              onMouseMove={handlePlayerActivity}
+              onMouseEnter={handlePlayerActivity}
               style={{
                 position: "fixed",
                 inset: 0,
                 zIndex: 9999,
                 backgroundColor: "#000",
                 display: "flex",
-                flexDirection: "column"
+                flexDirection: "column",
+                cursor: showControls ? "default" : "none"
               }}
             >
-              {/* Floating restore button when controls are hidden */}
-              {!showControls && (
-                <button
-                  type="button"
-                  className="yt-tv-ctrl-btn"
-                  onClick={() => setShowControls(true)}
-                  style={{
-                    position: "fixed",
-                    top: "18px",
-                    right: "24px",
-                    zIndex: 10000,
-                    background: "rgba(10,10,10,0.85)",
-                    backdropFilter: "blur(10px)"
-                  }}
-                  title="Show Controls (H)"
-                >
-                  <Eye size={15} /> Show Controls
-                </button>
-              )}
-
-              {/* Top Player HUD (Visible by default, togglable with Hide Controls) */}
+              {/* Top Player HUD: Automatically reveals on hover/move and auto-fades out after 4 seconds */}
               <div
                 style={{
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "space-between",
-                  padding: "18px 32px",
-                  background: "linear-gradient(180deg, rgba(0,0,0,0.92) 0%, transparent 100%)",
+                  padding: seniorMode ? "22px 32px" : "16px 28px",
+                  background: "linear-gradient(180deg, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.45) 75%, transparent 100%)",
                   position: "absolute",
                   top: 0,
                   left: 0,
@@ -2592,38 +2722,47 @@ export default function YouTubeTV() {
                   zIndex: 20,
                   opacity: showControls ? 1 : 0,
                   pointerEvents: showControls ? "auto" : "none",
-                  transition: "opacity 240ms ease"
+                  transition: "opacity 320ms cubic-bezier(0.16, 1, 0.3, 1)"
                 }}
               >
-                <div>
-                  <h2 style={{ fontSize: "18px", fontWeight: 600, color: "#fff", margin: 0 }}>
-                    {playingVideo.isLive && (
-                      <span className="yt-tv-live-badge" style={{ position: "static", marginRight: 8, verticalAlign: "middle" }}>
-                        <span className="yt-tv-live-dot" /> LIVE
-                      </span>
-                    )}
-                    {playingVideo.title}
-                  </h2>
-                  <span style={{ fontSize: "12px", color: "rgba(255,255,255,0.65)" }}>
-                    {playingVideo.channelTitle} · Track {playingIndex + 1} of{" "}
-                    {currentPlaylist.length || 1}
-                  </span>
-                </div>
-
-                <div className="yt-tv-player-cluster">
-                  {/* Hide Controls Toggle Button */}
+                <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
                   <button
                     type="button"
                     className="yt-tv-ctrl-btn"
-                    onClick={() => {
-                      setShowControls(false);
-                      triggerToast("Controls hidden (Press H or click top-right to restore)");
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "8px",
+                      background: "rgba(255,255,255,0.15)",
+                      padding: seniorMode ? "10px 18px" : "8px 14px",
+                      fontSize: seniorMode ? "15px" : "13px"
                     }}
-                    title="Hide Controls (H)"
+                    onClick={() => {
+                      if (currentSessionWatchSec > 0) syncWatchRecord(playingVideo, currentSessionWatchSec);
+                      setPlayingVideo(null);
+                    }}
+                    title="Back to TV Feed (Esc)"
                   >
-                    <EyeOff size={14} /> Hide Controls
+                    <ArrowLeft size={seniorMode ? 18 : 15} />
+                    <span>Back</span>
                   </button>
 
+                  <div>
+                    <h2 style={{ fontSize: seniorMode ? "20px" : "17px", fontWeight: 700, color: "#fff", margin: 0, maxWidth: "55vw", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {playingVideo.isLive && (
+                        <span className="yt-tv-live-badge" style={{ position: "static", marginRight: 8, verticalAlign: "middle" }}>
+                          <span className="yt-tv-live-dot" /> LIVE
+                        </span>
+                      )}
+                      {playingVideo.title}
+                    </h2>
+                    <span style={{ fontSize: seniorMode ? "13px" : "11px", color: "rgba(255,255,255,0.7)" }}>
+                      {playingVideo.channelTitle} · Video {playingIndex + 1} of {currentPlaylist.length || 1}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="yt-tv-player-cluster" style={{ gap: "10px" }}>
                   {/* Like Button */}
                   <button
                     type="button"
@@ -2636,15 +2775,17 @@ export default function YouTubeTV() {
                       borderColor: likedVideos.some((v) => v.id === playingVideo.id)
                         ? "#ff1f2d"
                         : "rgba(255,255,255,0.2)",
-                      color: likedVideos.some((v) => v.id === playingVideo.id) ? "#ff3b47" : "#fff"
+                      color: likedVideos.some((v) => v.id === playingVideo.id) ? "#ff3b47" : "#fff",
+                      padding: seniorMode ? "10px 18px" : "8px 14px",
+                      fontSize: seniorMode ? "15px" : "13px"
                     }}
                   >
                     <Heart
-                      size={14}
+                      size={seniorMode ? 17 : 14}
                       color="#ff3b47"
                       fill={likedVideos.some((v) => v.id === playingVideo.id) ? "#ff3b47" : "none"}
                     />
-                    {likedVideos.some((v) => v.id === playingVideo.id) ? "Liked" : "Like"}
+                    <span>{likedVideos.some((v) => v.id === playingVideo.id) ? "Liked" : "Like"}</span>
                   </button>
 
                   {/* Autoplay Toggle */}
@@ -2655,7 +2796,9 @@ export default function YouTubeTV() {
                     style={{
                       background: autoplay ? "rgba(30, 200, 80, 0.2)" : "rgba(255,255,255,0.15)",
                       borderColor: autoplay ? "rgba(30, 200, 80, 0.4)" : "rgba(255,255,255,0.2)",
-                      color: autoplay ? "#8affaa" : "#fff"
+                      color: autoplay ? "#8affaa" : "#fff",
+                      padding: seniorMode ? "10px 18px" : "8px 14px",
+                      fontSize: seniorMode ? "15px" : "13px"
                     }}
                   >
                     Autoplay: {autoplay ? "ON" : "OFF"}
@@ -2670,10 +2813,15 @@ export default function YouTubeTV() {
                       triggerToast("Miniplayer mode enabled");
                     }}
                     title="Miniplayer (M)"
+                    style={{
+                      padding: seniorMode ? "10px 18px" : "8px 14px",
+                      fontSize: seniorMode ? "15px" : "13px"
+                    }}
                   >
-                    <Minimize2 size={15} /> Miniplayer
+                    <Minimize2 size={seniorMode ? 17 : 15} /> <span>Miniplayer</span>
                   </button>
 
+                  {/* Close Button */}
                   <button
                     type="button"
                     className="yt-tv-ctrl-btn"
@@ -2681,222 +2829,26 @@ export default function YouTubeTV() {
                       if (currentSessionWatchSec > 0) syncWatchRecord(playingVideo, currentSessionWatchSec);
                       setPlayingVideo(null);
                     }}
+                    title="Close (Esc)"
+                    style={{
+                      padding: seniorMode ? "10px 18px" : "8px 14px",
+                      fontSize: seniorMode ? "15px" : "13px"
+                    }}
                   >
-                    <X size={15} /> Close (Esc)
+                    <X size={seniorMode ? 18 : 15} /> <span>Close</span>
                   </button>
                 </div>
               </div>
 
-              {/* YouTube Embed */}
+              {/* YouTube Native Player Embed: Original YT Controls enabled (scrubber, play/pause, volume, speed, quality, fullscreen) */}
               <iframe
                 ref={iframeRef}
-                src={`https://www.youtube-nocookie.com/embed/${playingVideo.id}?autoplay=1&enablejsapi=1&rel=0&modestbranding=1${ccEnabled ? "&cc_load_policy=1" : ""}`}
+                src={`https://www.youtube-nocookie.com/embed/${playingVideo.id}?autoplay=1&controls=1&enablejsapi=1&rel=0&fs=1`}
                 title={playingVideo.title}
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
                 allowFullScreen
                 style={{ width: "100%", height: "100%", border: "none" }}
               />
-
-              {/* Elevated TV Playback Controls Bar (Always clearly elevated at bottom: 88px, completely clear of native 0-48px bar) */}
-              <div
-                className="yt-tv-player-bar-elevated"
-                style={{
-                  opacity: showControls ? 1 : 0,
-                  pointerEvents: showControls ? "auto" : "none",
-                  transform: showControls
-                    ? "translateX(-50%) translateY(0)"
-                    : "translateX(-50%) translateY(16px)",
-                  transition: "opacity 240ms ease, transform 240ms ease"
-                }}
-              >
-                {/* Skip Previous */}
-                <button
-                  type="button"
-                  className="yt-tv-ctrl-btn"
-                  onClick={playPrevVideo}
-                  title="Previous Video (P)"
-                >
-                  <SkipBack size={seniorMode ? 18 : 15} />
-                  {seniorMode && <span>Prev</span>}
-                </button>
-
-                {/* -10s Seek */}
-                <button
-                  type="button"
-                  className="yt-tv-ctrl-btn"
-                  onClick={() => handleSeek(-10)}
-                  title="Seek -10s"
-                >
-                  <RotateCcw size={seniorMode ? 18 : 14} />
-                  <span>{seniorMode ? "Back 10s" : "-10s"}</span>
-                </button>
-
-                {/* Play / Pause */}
-                <button
-                  type="button"
-                  className="yt-tv-ctrl-btn primary"
-                  onClick={handlePlayPause}
-                  title="Play / Pause (Space)"
-                  style={{
-                    width: seniorMode ? "52px" : "38px",
-                    height: seniorMode ? "52px" : "38px",
-                    borderRadius: "50%",
-                    justifyContent: "center",
-                    padding: 0
-                  }}
-                >
-                  {isPlaying ? <Pause size={seniorMode ? 22 : 17} /> : <Play size={seniorMode ? 22 : 17} fill="currentColor" />}
-                </button>
-
-                {/* +10s Seek */}
-                <button
-                  type="button"
-                  className="yt-tv-ctrl-btn"
-                  onClick={() => handleSeek(10)}
-                  title="Seek +10s"
-                >
-                  <span>{seniorMode ? "Fwd 10s" : "+10s"}</span>
-                  <RotateCw size={seniorMode ? 18 : 14} />
-                </button>
-
-                {/* Skip Next */}
-                <button
-                  type="button"
-                  className="yt-tv-ctrl-btn"
-                  onClick={playNextVideo}
-                  title="Next Video (N)"
-                >
-                  {seniorMode && <span>Next</span>}
-                  <SkipForward size={seniorMode ? 18 : 15} />
-                </button>
-
-                {/* Separator */}
-                <div style={{ width: "2px", height: seniorMode ? "28px" : "18px", background: "rgba(255,255,255,0.25)", margin: "0 6px" }} />
-
-                {/* CC (Closed Captions) Button */}
-                <button
-                  type="button"
-                  className="yt-tv-ctrl-btn"
-                  onClick={toggleCC}
-                  title="Toggle Closed Captions (C)"
-                  style={{
-                    background: ccEnabled ? "#ff1f2d" : "rgba(255,255,255,0.15)",
-                    borderColor: ccEnabled ? "#ff1f2d" : "rgba(255,255,255,0.2)",
-                    color: "#fff"
-                  }}
-                >
-                  <Subtitles size={14} />
-                  <span>CC: {ccEnabled ? "ON" : "OFF"}</span>
-                </button>
-
-                {/* Speed Button with Popover Selector */}
-                <div style={{ position: "relative" }}>
-                  <button
-                    type="button"
-                    className="yt-tv-ctrl-btn yt-tv-menu-trigger"
-                    onClick={() => {
-                      setSpeedMenuOpen((o) => !o);
-                      setQualityMenuOpen(false);
-                    }}
-                    title="Playback Speed"
-                    style={{
-                      background: speedMenuOpen ? "rgba(255,255,255,0.3)" : "rgba(255,255,255,0.15)"
-                    }}
-                  >
-                    <Gauge size={14} />
-                    <span>{playbackSpeed === 1 ? "1x Speed" : `${playbackSpeed}x Speed`}</span>
-                  </button>
-
-                  {speedMenuOpen && (
-                    <div className="yt-tv-popover-menu">
-                      <div style={{ padding: "4px 8px 6px", fontSize: "10px", color: "rgba(255,255,255,0.5)", borderBottom: "1px solid rgba(255,255,255,0.1)", textTransform: "uppercase" }}>
-                        Playback Speed
-                      </div>
-                      {[0.5, 0.75, 1, 1.25, 1.5, 2].map((spd) => (
-                        <button
-                          key={spd}
-                          type="button"
-                          className={`yt-tv-popover-item ${playbackSpeed === spd ? "is-selected" : ""}`}
-                          onClick={() => handleSpeedSelect(spd)}
-                        >
-                          <span>{spd === 1 ? "1.0x (Normal)" : `${spd}x`}</span>
-                          {playbackSpeed === spd && <Check size={13} />}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* Quality Button with Popover Selector */}
-                <div style={{ position: "relative" }}>
-                  <button
-                    type="button"
-                    className="yt-tv-ctrl-btn yt-tv-menu-trigger"
-                    onClick={() => {
-                      setQualityMenuOpen((o) => !o);
-                      setSpeedMenuOpen(false);
-                    }}
-                    title="Video Quality"
-                    style={{
-                      background: qualityMenuOpen ? "rgba(255,255,255,0.3)" : "rgba(255,255,255,0.15)"
-                    }}
-                  >
-                    <Sliders size={14} />
-                    <span style={{ textTransform: "capitalize" }}>
-                      {playbackQuality === "auto" ? "Quality: Auto" : `${playbackQuality.replace("hd", "")}p`}
-                    </span>
-                  </button>
-
-                  {qualityMenuOpen && (
-                    <div className="yt-tv-popover-menu">
-                      <div style={{ padding: "4px 8px 6px", fontSize: "10px", color: "rgba(255,255,255,0.5)", borderBottom: "1px solid rgba(255,255,255,0.1)", textTransform: "uppercase" }}>
-                        Video Quality
-                      </div>
-                      {[
-                        { id: "auto", label: "Auto (Optimal)" },
-                        { id: "hd1080", label: "1080p FHD" },
-                        { id: "hd720", label: "720p HD" },
-                        { id: "large", label: "480p SD" },
-                        { id: "medium", label: "360p" }
-                      ].map((q) => (
-                        <button
-                          key={q.id}
-                          type="button"
-                          className={`yt-tv-popover-item ${playbackQuality === q.id ? "is-selected" : ""}`}
-                          onClick={() => handleQualitySelect(q.id, q.label)}
-                        >
-                          <span>{q.label}</span>
-                          {playbackQuality === q.id && <Check size={13} />}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* Like Button in Main Cluster */}
-                <button
-                  type="button"
-                  className="yt-tv-ctrl-btn"
-                  onClick={() => toggleLike(playingVideo)}
-                  title="Like Video"
-                  style={{
-                    background: likedVideos.some((v) => v.id === playingVideo.id)
-                      ? "rgba(255, 31, 45, 0.25)"
-                      : "rgba(255,255,255,0.15)",
-                    borderColor: likedVideos.some((v) => v.id === playingVideo.id)
-                      ? "#ff1f2d"
-                      : "rgba(255,255,255,0.2)",
-                    color: likedVideos.some((v) => v.id === playingVideo.id) ? "#ff3b47" : "#fff"
-                  }}
-                >
-                  <Heart
-                    size={14}
-                    color="#ff3b47"
-                    fill={likedVideos.some((v) => v.id === playingVideo.id) ? "#ff3b47" : "none"}
-                  />
-                  <span>{likedVideos.some((v) => v.id === playingVideo.id) ? "Liked" : "Like"}</span>
-                </button>
-              </div>
             </div>
           )}
         </>
