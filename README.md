@@ -134,3 +134,13 @@ When testing on a computer without a touch device:
 - `Space`: Play / Pause media player
 - `/`: Open Search
 - Mouse Click: Click directly on any card or button
+
+---
+
+## 🖼️ Wallpaper & Media Collection
+The repository includes a curated collection of ultra-high-definition wallpapers located in [`downloads/wlpr`](file:///Users/tanutripathi/auracast-tv/downloads/wlpr).
+These can be queried via the built-in REST endpoint:
+```bash
+curl http://localhost:3000/api/wallpapers
+```
+Or accessed directly via `/downloads/wlpr/<filename>` for background customization and screensavers.
