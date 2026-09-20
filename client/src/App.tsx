@@ -16,12 +16,14 @@ function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  const goToNextPage = () => {
+  // Project flow: splash (/) -> slideshow (/screensaver) -> hub (/next).
+  // The splash hands off to the slideshow stage, never straight to /next.
+  const goToSlideshow = () => {
     if (isSwipingToNext) return;
     setIsSwipingToNext(true);
     window.setTimeout(() => {
-      window.history.pushState(null, "", "/next");
-      setCurrentPath("/next");
+      window.history.pushState(null, "", "/screensaver");
+      setCurrentPath("/screensaver");
       setIsSwipingToNext(false);
     }, 750);
   };
@@ -37,10 +39,11 @@ function App() {
   if (isScreensaver) return <ThemeProvider defaultTheme="dark"><TvSignIn /></ThemeProvider>;
   if (isTvHome) return <ThemeProvider defaultTheme="dark"><TVHome /></ThemeProvider>;
 
+  // Default route is the splash page (Home). The slideshow lives behind it
+  // only as a swipe-out backdrop; the real stage is /screensaver.
   return (
     <ThemeProvider defaultTheme="dark">
-      <div style={{ position: "relative", width: "100vw", height: "100vh", overflow: "hidden" }}>
-        <TvSignIn />
+      <div style={{ position: "relative", width: "100vw", height: "100vh", overflow: "hidden", background: "#000" }}>
         <div
           style={{
             position: "absolute",
@@ -52,7 +55,7 @@ function App() {
             pointerEvents: isSwipingToNext ? "none" : "auto",
           }}
         >
-          <Home onGoNext={goToNextPage} />
+          <Home onGoNext={goToSlideshow} />
         </div>
       </div>
     </ThemeProvider>
