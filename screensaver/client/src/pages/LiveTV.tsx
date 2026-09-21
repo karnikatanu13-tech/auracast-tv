@@ -146,6 +146,12 @@ export default function LiveTV() {
   const [resolvingForever, setResolvingForever] = useState<string>("");
   const [menuOpen, setMenuOpen] = useState(true);
   const [activeCategory, setActiveCategory] = useState<string>("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [quality, setQuality] = useState<"auto" | "1080p" | "720p" | "480p">("auto");
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const [highContrast, setHighContrast] = useState(false);
+  const [largeText, setLargeText] = useState(false);
+  const [categoryRevision, setCategoryRevision] = useState(0);
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem("auracast_favourites") || "[]"); } catch { return []; }
   });
@@ -168,6 +174,13 @@ export default function LiveTV() {
       try { localStorage.setItem("auracast_favourites", JSON.stringify(next)); } catch {}
       return next;
     });
+  };
+
+  const selectCategory = (category: string) => {
+    setActiveCategory(category);
+    setSearch("");
+    setCategoryRevision((revision) => revision + 1);
+    keepMenuOpen();
   };
 
   useEffect(() => {
@@ -415,6 +428,13 @@ export default function LiveTV() {
       setPlaying(false);
     });
     hls.on(Hls.Events.MANIFEST_PARSED, () => {
+      if (quality !== "auto") {
+        const targetHeight = Number(quality.replace("p", ""));
+        const matchingLevel = hls.levels
+          .map((level: any, index: number) => ({ height: level.height || 0, index }))
+          .sort((a: any, b: any) => Math.abs(a.height - targetHeight) - Math.abs(b.height - targetHeight))[0];
+        if (matchingLevel) hls.currentLevel = matchingLevel.index;
+      }
       v.muted = muted;
       v.volume = volume;
       v.play()
@@ -445,10 +465,8 @@ export default function LiveTV() {
     const idx = Math.max(0, channels.findIndex((c) => c.id === currentId));
     const next = channels[(idx + dir + channels.length) % channels.length];
     if (next) {
-      setActiveCategory(next.category);
-      setSearch("");
+      selectCategory(next.category);
       playChannel(next);
-      keepMenuOpen();
     }
   };
 
@@ -468,7 +486,7 @@ export default function LiveTV() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
       if (e.key === " ") {
         e.preventDefault();
         const v = videoRef.current;
@@ -486,6 +504,13 @@ export default function LiveTV() {
         stepChannel(1);
       } else if (e.key === "ArrowLeft") {
         stepChannel(-1);
+      } else if (/^[0-9]$/.test(e.key) && channels.length > 0) {
+        const shortcutIndex = e.key === "0" ? 9 : Number(e.key) - 1;
+        const target = channels[shortcutIndex];
+        if (target) {
+          selectCategory(target.category);
+          playChannel(target);
+        }
       }
     };
     window.addEventListener("keydown", onKey);
@@ -534,7 +559,7 @@ export default function LiveTV() {
   };
 
   return (
-    <main className={`glass-tv-app${menuOpen ? " menu-is-open" : " menu-is-hidden"}`} onMouseMove={keepMenuOpen} onTouchStart={keepMenuOpen}>
+    <main className={`glass-tv-app${menuOpen ? " menu-is-open" : " menu-is-hidden"}${settingsOpen ? " settings-is-open" : ""}${reducedMotion ? " reduced-motion" : ""}${highContrast ? " high-contrast" : ""}${largeText ? " large-text" : ""}`} onMouseMove={keepMenuOpen} onTouchStart={keepMenuOpen}>
       <div className="glass-video-background" ref={stageRef}>
         {premiumCurrent ? (
           <iframe key={premiumCurrent.channelId} src={`https://www.youtube.com/embed/live_stream?channel=${premiumCurrent.channelId}&autoplay=1&mute=1&rel=0`} title={premiumCurrent.name} allow="autoplay; encrypted-media; fullscreen" allowFullScreen />
@@ -550,22 +575,31 @@ export default function LiveTV() {
         <div className="glass-nav-spacer" />
         <span className="glass-clock">{new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
         <button type="button" className="glass-round-button" onClick={() => { setMuted((value) => !value); keepMenuOpen(); }} aria-label={muted ? "Unmute" : "Mute"}>{muted ? "🔇" : "🔊"}</button>
-        <button type="button" className="glass-round-button" onClick={() => { keepMenuOpen(); alert("Settings are ready for stream quality, playback, and accessibility controls."); }} aria-label="Settings">⚙</button>
+        <button type="button" className="glass-round-button" onClick={() => { setSettingsOpen((open) => !open); keepMenuOpen(); }} aria-label="Settings">⚙</button>
       </header>
+
+      <aside className="glass-settings-drawer" aria-label="Settings" aria-hidden={!settingsOpen}>
+        <div className="glass-settings-head"><div><span className="glass-overline">PLAYER SETTINGS</span><h2>Settings</h2></div><button type="button" className="glass-settings-close" onClick={() => setSettingsOpen(false)} aria-label="Close settings">×</button></div>
+        <label className="glass-setting-row"><span><b>Stream quality</b><small>Choose the preferred HLS level</small></span><select value={quality} onChange={(event) => setQuality(event.target.value as typeof quality)}><option value="auto">Auto</option><option value="1080p">1080p</option><option value="720p">720p</option><option value="480p">480p</option></select></label>
+        <button type="button" className="glass-setting-row glass-setting-toggle" onClick={() => setReducedMotion((value) => !value)}><span><b>Reduce motion</b><small>Use calmer category transitions</small></span><i className={reducedMotion ? "is-on" : ""} /></button>
+        <button type="button" className="glass-setting-row glass-setting-toggle" onClick={() => setHighContrast((value) => !value)}><span><b>High contrast</b><small>Increase guide and card separation</small></span><i className={highContrast ? "is-on" : ""} /></button>
+        <button type="button" className="glass-setting-row glass-setting-toggle" onClick={() => setLargeText((value) => !value)}><span><b>Larger text</b><small>Improve readability across the guide</small></span><i className={largeText ? "is-on" : ""} /></button>
+        <p className="glass-settings-hint">Number keys <b>1–9</b> select channels 1–9. Press <b>0</b> for channel 10.</p>
+      </aside>
 
       <aside className="glass-language-nav">
         <button type="button" className="glass-back-home" onClick={() => navigate("/")}>‹ <span>Home</span></button>
         <div className="glass-section-label">LANGUAGES</div>
-        {(["hin", "eng"] as TvLang[]).map((language) => <button key={language} type="button" className={`glass-language-item${lang === language ? " is-active" : ""}`} onClick={() => { setLang(language); setActiveCategory(""); keepMenuOpen(); }}><span className="glass-language-icon">{language === "hin" ? "अ" : "A"}</span><span>{language === "hin" ? "Hindi" : "English"}</span><small>{language === "hin" ? "हिंदी" : "EN"}</small></button>)}
+        {(["hin", "eng"] as TvLang[]).map((language) => <button key={language} type="button" className={`glass-language-item${lang === language ? " is-active" : ""}`} onClick={() => { setLang(language); selectCategory("Favourites"); }}><span className="glass-language-icon">{language === "hin" ? "अ" : "A"}</span><span>{language === "hin" ? "Hindi" : "English"}</span><small>{language === "hin" ? "हिंदी" : "EN"}</small></button>)}
         <div className="glass-section-label category-label">CATEGORIES</div>
-        <button type="button" className={`glass-category-item${selectedCategory === "Favourites" ? " is-active" : ""}`} onClick={() => { setActiveCategory("Favourites"); keepMenuOpen(); }}><span>★</span><b>Favourites</b><small>{favoriteChannels.length}</small></button>
-        {rails.map((rail) => <button key={rail.cat} type="button" className={`glass-category-item${selectedCategory === rail.cat ? " is-active" : ""}`} onClick={() => { setActiveCategory(rail.cat); keepMenuOpen(); }}><span>{iconFor(rail.cat)}</span><b>{rail.cat}</b><small>{rail.items.length}</small></button>)}
+        <button type="button" className={`glass-category-item${selectedCategory === "Favourites" ? " is-active" : ""}`} onClick={() => selectCategory("Favourites")}><span>★</span><b>Favourites</b><small>{favoriteChannels.length}</small></button>
+        {rails.map((rail) => <button key={rail.cat} type="button" className={`glass-category-item${selectedCategory === rail.cat ? " is-active" : ""}`} onClick={() => selectCategory(rail.cat)}><span>{iconFor(rail.cat)}</span><b>{rail.cat}</b><small>{rail.items.length}</small></button>)}
       </aside>
 
       <section className="glass-channel-drawer">
         <div className="glass-drawer-head"><div><span className="glass-overline">{q ? "UNIVERSAL SEARCH" : selectedCategory.toUpperCase()}</span><h1>{q ? `${searchResults.length} results` : selectedCategory}</h1></div><button type="button" className="glass-menu-toggle" onClick={() => { setMenuOpen((value) => !value); keepMenuOpen(); }}>{menuOpen ? "Hide" : "Menu"}</button></div>
         <div className="glass-universal-search"><span>⌕</span><input value={search} onChange={(event) => { setSearch(event.target.value); keepMenuOpen(); }} placeholder="Search every channel, language or category" /><kbd>⌘ K</kbd></div>
-        <div className="glass-channel-list">
+        <div key={`${selectedCategory}-${categoryRevision}`} className="glass-channel-list category-swap">
           {(q ? searchResults : selectedItems).slice(0, 10).map(renderCard)}
           {!q && selectedCategory === "Favourites" && favoriteChannels.length === 0 && <div className="glass-empty-state"><strong>Your favourites live here</strong><small>Tap ☆ on any channel to make it your default list.</small></div>}
           {!q && selectedItems.length > 10 && <div className="glass-list-note">Showing 10 of {selectedItems.length} · use next channel to continue</div>}
