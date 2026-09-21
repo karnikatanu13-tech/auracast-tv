@@ -1,143 +1,59 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { ArrowUpRight, Play } from "lucide-react";
+import { type CSSProperties, useEffect, useState } from "react";
 import { navigate } from "../lib/navigate";
 
-// Branded interstitial between /next and /youtube: a beat of YouTube
-// identity before the feed. Auto-continues with a swipe-up page
-// transition; tap to skip instantly. SPA navigation throughout,
-// so fullscreen is never dropped.
-export default function YouTubeSplash() {
-  const doneRef = useRef(false);
-  const [leaving, setLeaving] = useState(false);
+const wordmark = ["Y", "O", "U", "T", "U", "B", "E"];
 
-  const go = () => {
-    if (doneRef.current) return;
-    doneRef.current = true;
-    setLeaving(true); // swipe-up page transition
-    window.setTimeout(() => navigate("/youtube"), 480);
+export default function YouTubeSplash() {
+  const [entered, setEntered] = useState(false);
+
+  const enter = () => {
+    if (entered) return;
+    setEntered(true);
+    // SPA navigation (not location.assign): no document reload, so the
+    // default-fullscreen session survives the splash -> feed move.
+    window.setTimeout(() => navigate("/youtube"), 420);
   };
 
   useEffect(() => {
-    const timer = window.setTimeout(go, 2200);
-    window.addEventListener("pointerdown", go);
-    window.addEventListener("keydown", go);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("pointerdown", go);
-      window.removeEventListener("keydown", go);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const timer = window.setTimeout(enter, 5200);
+    return () => window.clearTimeout(timer);
   }, []);
 
   return (
-    <main
-      className="yt-splash"
-      onClick={go}
-      style={{
-        minHeight: "100vh",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 18,
-        background: "#0b0b0d",
-        color: "#fff",
-        cursor: "pointer",
-        userSelect: "none",
-        transition: "transform 480ms cubic-bezier(0.16, 1, 0.3, 1), opacity 480ms cubic-bezier(0.16, 1, 0.3, 1)",
-        transform: leaving ? "translate3d(0, -100%, 0)" : "translate3d(0, 0, 0)",
-        opacity: leaving ? 0.92 : 1
-      }}
-      aria-label="Opening YouTube"
-    >
-      <div className="yt-splash-rise" style={{ display: "flex", alignItems: "center", gap: 14 }}>
-        <span
-          style={{
-            display: "grid",
-            placeItems: "center",
-            width: 76,
-            height: 54,
-            borderRadius: 14,
-            background: "#ff0033"
-          }}
-        >
-          <svg width="26" height="26" viewBox="0 0 24 24" fill="#fff">
-            <polygon points="6 3 20 12 6 21 6 3" />
-          </svg>
-        </span>
-        <span style={{ fontSize: 44, fontWeight: 800, letterSpacing: -1 }}>YouTube</span>
+    <main className={`yt-intro-splash ${entered ? "is-leaving" : ""}`} onClick={enter}>
+      <div className="yt-intro-splash__red-field" />
+      <div className="yt-intro-splash__scanline" />
+      <div className="yt-intro-splash__topbar">
+        <span className="yt-intro-splash__serial">YT–001 / PRANAV</span>
+        <span className="yt-intro-splash__edition">A new way to watch</span>
       </div>
-      {/* Credit in the default splash's signature style: staggered
-          blur-rise letters with a soft red glow pulse on the wrapper */}
-      <div
-        className="yt-credit-glow"
-        aria-label="by Pranav"
-        style={{ fontSize: 24, fontWeight: 700, letterSpacing: 8, color: "rgba(255,255,255,.85)" }}
-      >
-        {"BY PRANAV".split("").map((ch, i) => (
-          <span
-            key={i}
-            className="yt-credit-letter"
-            style={{ "--letter-index": i, whiteSpace: ch === " " ? "pre" : undefined } as CSSProperties}
-          >
-            {ch}
-          </span>
-        ))}
+
+      <section className="yt-intro-splash__composition" aria-label="YouTube by pranav">
+        <div className="yt-intro-splash__side-note">PLAY / PAUSE / REPEAT</div>
+        <div className="yt-intro-splash__mark-wrap">
+          <div className="yt-intro-splash__play-tile">
+            <Play className="yt-intro-splash__play" size={74} fill="currentColor" strokeWidth={1.5} />
+            <span className="yt-intro-splash__tile-corner">01</span>
+          </div>
+          <div className="yt-intro-splash__wordmark" aria-label="YouTube">
+            {wordmark.map((letter, index) => <span key={`${letter}-${index}`} style={{ "--yt-letter": index } as CSSProperties}>{letter}</span>)}
+          </div>
+        </div>
+        <div className="yt-intro-splash__signature">
+          <span className="yt-intro-splash__signature-rule" />
+          <span>by pranav</span>
+        </div>
+        <p className="yt-intro-splash__manifesto">Everything you want to watch,<br />in one quiet place.</p>
+      </section>
+
+      <div className="yt-intro-splash__bottom">
+        <span>Press anywhere to enter</span>
+        <span className="yt-intro-splash__progress"><i /></span>
+        <button type="button" onClick={(event) => { event.stopPropagation(); enter(); }}>
+          Enter <ArrowUpRight size={17} />
+        </button>
       </div>
-      <div
-        className="yt-splash-bar"
-        style={{
-          width: 220,
-          height: 4,
-          borderRadius: 999,
-          background: "rgba(255,255,255,.15)",
-          overflow: "hidden"
-        }}
-      >
-        <div
-          style={{
-            height: "100%",
-            width: "40%",
-            borderRadius: 999,
-            background: "#ff0033",
-            animation: "yt-splash-slide 1.1s ease-in-out infinite"
-          }}
-        />
-      </div>
-      <p className="yt-splash-rise" style={{ color: "rgba(255,255,255,.55)", fontSize: 14, animationDelay: ".4s" }}>
-        Loading your feed… tap anywhere to skip
-      </p>
-      <style>{`@keyframes yt-splash-slide {
-        0% { transform: translateX(-110%); }
-        100% { transform: translateX(560%); }
-      }
-      @keyframes yt-splash-rise {
-        from { opacity: 0; transform: translateY(14px); }
-        to { opacity: 1; transform: translateY(0); }
-      }
-      .yt-splash-rise {
-        opacity: 0;
-        animation: yt-splash-rise .6s ease-out forwards;
-      }
-      .yt-credit-letter {
-        display: inline-block;
-        opacity: 0;
-        transform: translateY(26px) scale(.9);
-        filter: blur(12px);
-        animation: yt-credit-letter 800ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
-        animation-delay: calc(350ms + (var(--letter-index) * 110ms));
-      }
-      @keyframes yt-credit-letter {
-        0% { opacity: 0; transform: translateY(26px) scale(.9); filter: blur(12px); }
-        65% { opacity: 1; transform: translateY(-3px) scale(1.03); filter: blur(0); }
-        100% { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
-      }
-      .yt-credit-glow {
-        animation: yt-credit-glow 2.4s ease-in-out 1.4s infinite;
-      }
-      @keyframes yt-credit-glow {
-        0%, 100% { text-shadow: 0 0 14px rgba(255, 0, 51, 0); }
-        50% { text-shadow: 0 0 26px rgba(255, 0, 51, .8); }
-      }`}</style>
     </main>
   );
 }
