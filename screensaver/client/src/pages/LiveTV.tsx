@@ -135,7 +135,7 @@ export default function LiveTV() {
   const [currentId, setCurrentId] = useState<string>("");
   const [search, setSearch] = useState("");
   const [playing, setPlaying] = useState(false);
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(true);
   const [volume, setVolume] = useState(0.9);
   const [playerError, setPlayerError] = useState("");
   const [probed, setProbed] = useState(0);
@@ -144,11 +144,38 @@ export default function LiveTV() {
   const [foreverId, setForeverId] = useState<string>("");
   const [foreverTitle, setForeverTitle] = useState<string>("");
   const [resolvingForever, setResolvingForever] = useState<string>("");
+  const [menuOpen, setMenuOpen] = useState(true);
+  const [activeCategory, setActiveCategory] = useState<string>("");
+  const [favoriteIds, setFavoriteIds] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem("auracast_favourites") || "[]"); } catch { return []; }
+  });
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const hlsRef = useRef<any>(null);
   const probeStopRef = useRef(false);
+  const menuTimerRef = useRef<number | null>(null);
+
+  const keepMenuOpen = () => {
+    setMenuOpen(true);
+    if (menuTimerRef.current) window.clearTimeout(menuTimerRef.current);
+    menuTimerRef.current = window.setTimeout(() => setMenuOpen(false), 4000);
+  };
+
+  const toggleFavorite = (id: string) => {
+    setFavoriteIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((value) => value !== id) : [...prev, id];
+      try { localStorage.setItem("auracast_favourites", JSON.stringify(next)); } catch {}
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    keepMenuOpen();
+    return () => {
+      if (menuTimerRef.current) window.clearTimeout(menuTimerRef.current);
+    };
+  }, []);
 
   const playPremium = (p: PremiumChannel) => {
     destroyPlayer();
@@ -407,11 +434,22 @@ export default function LiveTV() {
     hls.attachMedia(v);
   };
 
+  useEffect(() => {
+    if (current && videoRef.current && !premiumId && !foreverId && !playing) {
+      playChannel(current);
+    }
+  }, [currentId, channels.length]);
+
   const stepChannel = (dir: 1 | -1) => {
     if (channels.length === 0) return;
     const idx = Math.max(0, channels.findIndex((c) => c.id === currentId));
     const next = channels[(idx + dir + channels.length) % channels.length];
-    if (next) playChannel(next);
+    if (next) {
+      setActiveCategory(next.category);
+      setSearch("");
+      playChannel(next);
+      keepMenuOpen();
+    }
   };
 
   const toggleFullscreen = () => {
@@ -462,213 +500,84 @@ export default function LiveTV() {
     }
   }, [muted, volume]);
 
-  const q = search.trim().toLowerCase();
-  const visible = q
-    ? channels.filter(
-        (c) => c.name.toLowerCase().includes(q) || c.category.toLowerCase().includes(q)
-      )
-    : null;
-
   const rails = categoryOrder()
     .map((cat) => ({ cat, items: channels.filter((c) => c.category === cat) }))
     .filter((r) => r.items.length > 0);
-
-  const counts = {
-    playable: 0,
-    blocked: 0,
-    dead: 0,
-    untested: 0
-  };
-  for (const c of channels) {
-    const s = statuses[c.id] || "untested";
-    if (s === "checking") counts.untested += 1;
-    else counts[s === "playable" ? "playable" : s === "blocked" ? "blocked" : s === "dead" ? "dead" : "untested"] += 1;
+  const favoriteChannels = channels.filter((channel) => favoriteIds.includes(channel.id));
+  const selectedCategory = activeCategory || "Favourites";
+  const selectedItems = selectedCategory === "Favourites"
+    ? favoriteChannels
+    : channels.filter((channel) => channel.category === selectedCategory);
+  const q = search.trim().toLowerCase();
+  const searchResults = q
+    ? channels.filter((channel) => `${channel.name} ${channel.category} ${lang === "hin" ? "hindi" : "english"}`.toLowerCase().includes(q))
+    : [];
+  const counts = { playable: 0, blocked: 0, dead: 0, untested: 0 };
+  for (const channel of channels) {
+    const status = statuses[channel.id] || "untested";
+    if (status === "checking") counts.untested += 1;
+    else counts[status === "playable" ? "playable" : status === "blocked" ? "blocked" : status === "dead" ? "dead" : "untested"] += 1;
   }
+  const iconFor = (category: string) => ({ News: "◉", Music: "♫", Kids: "✦", Sports: "◈", Movies: "▣", Spiritual: "✧" }[category] || "●");
 
-  const renderCard = (ch: TvChannel) => {
-    const st: ProbeStatus = statuses[ch.id] || "untested";
-    const meta = STATUS_META[st];
-    const reason = reasonsRef.current[ch.id];
+  const renderCard = (channel: TvChannel) => {
+    const status: ProbeStatus = statuses[channel.id] || "untested";
+    const meta = STATUS_META[status];
+    const isFavorite = favoriteIds.includes(channel.id);
     return (
-      <button
-        key={ch.id}
-        type="button"
-        onClick={() => playChannel(ch)}
-        title={`${ch.name}${reason ? ` — ${reason}` : ""}`}
-        className={`live-channel-card${ch.id === currentId ? " is-active" : ""}`}
-      >
-        <span className="live-channel-logo">
-          {ch.logo ? (
-            <img
-              src={ch.logo}
-              alt=""
-              loading="lazy"
-              style={{ width: 40, height: 40, objectFit: "contain" }}
-              onError={(e) => {
-                (e.currentTarget as HTMLImageElement).style.display = "none";
-              }}
-            />
-          ) : (
-            (ch.name || "?")[0].toUpperCase()
-          )}
-        </span>
-        <span className="live-channel-copy">
-          <span className="live-channel-name">
-            {ch.name}
-          </span>
-          <span className="live-channel-status">
-            <i style={{ background: meta.color }} />
-            {meta.label}
-            {ch.geoMarked ? " · geo-flagged" : ""}
-          </span>
-        </span>
-        <span className="live-channel-arrow">↗</span>
-      </button>
+      <div key={channel.id} className={`glass-channel-card${channel.id === currentId ? " is-active" : ""}`} role="button" tabIndex={0} onClick={() => { playChannel(channel); keepMenuOpen(); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); playChannel(channel); keepMenuOpen(); } }}>
+        <span className="glass-channel-logo">{channel.logo ? <img src={channel.logo} alt="" loading="lazy" /> : (channel.name || "?")[0].toUpperCase()}</span>
+        <span className="glass-channel-main"><b>{channel.name}</b><small>{channel.category} · {lang === "hin" ? "Hindi" : "English"}</small><em><i style={{ background: meta.color }} />{meta.label}</em></span>
+        <span className="glass-channel-actions"><span>{channel.geoMarked ? "G" : "HD"}</span><button type="button" aria-label={isFavorite ? "Remove favourite" : "Add favourite"} onClick={(event) => { event.stopPropagation(); toggleFavorite(channel.id); }}>{isFavorite ? "★" : "☆"}</button></span>
+      </div>
     );
   };
 
   return (
-    <main className="live-tv-page">
-      <header className="live-tv-header">
-        <div className="live-tv-brand-lockup">
-        <button
-          type="button"
-          onClick={() => navigate("/next")}
-          className="live-back-button"
-        >
-          <span>←</span> Hub
-        </button>
-        <div className="live-tv-title"><span className="live-tv-pulse" />Live TV</div>
-        </div>
-        <div className="live-tv-header-actions">
-        <div className="live-language-switcher" aria-label="Language">
-          {(["hin", "eng"] as TvLang[]).map((l) => (
-            <button
-              key={l}
-              type="button"
-              onClick={() => setLang(l)}
-              className={lang === l ? "is-active" : ""}
-            >
-              {l === "hin" ? "हिंदी" : "English"}
-            </button>
-          ))}
-        </div>
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search channels"
-          className="live-search"
-        />
-        <div className="live-header-stats"><strong>{channels.length || "—"}</strong> channels <span /> <b>{counts.playable}</b> ready</div>
-        </div>
+    <main className={`glass-tv-app${menuOpen ? " menu-is-open" : " menu-is-hidden"}`} onMouseMove={keepMenuOpen} onTouchStart={keepMenuOpen}>
+      <div className="glass-video-background" ref={stageRef}>
+        {premiumCurrent ? (
+          <iframe key={premiumCurrent.channelId} src={`https://www.youtube.com/embed/live_stream?channel=${premiumCurrent.channelId}&autoplay=1&mute=1&rel=0`} title={premiumCurrent.name} allow="autoplay; encrypted-media; fullscreen" allowFullScreen />
+        ) : foreverId ? (
+          <iframe key={foreverId} src={`https://www.youtube-nocookie.com/embed/${foreverId}?autoplay=1&mute=1&rel=0&modestbranding=1`} title={foreverTitle || "Live stream"} allow="autoplay; encrypted-media; fullscreen" allowFullScreen />
+        ) : <video ref={videoRef} playsInline autoPlay muted={muted} controls={false} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />}
+        <div className="glass-video-shade" />
+      </div>
+
+      <header className="glass-top-nav">
+        <button type="button" className="glass-round-button" onClick={() => navigate("/")} aria-label="Home">⌂</button>
+        <div className="glass-wordmark">PRANAV <b>TV</b></div>
+        <div className="glass-nav-spacer" />
+        <span className="glass-clock">{new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+        <button type="button" className="glass-round-button" onClick={() => { setMuted((value) => !value); keepMenuOpen(); }} aria-label={muted ? "Unmute" : "Mute"}>{muted ? "🔇" : "🔊"}</button>
+        <button type="button" className="glass-round-button" onClick={() => { keepMenuOpen(); alert("Settings are ready for stream quality, playback, and accessibility controls."); }} aria-label="Settings">⚙</button>
       </header>
 
-      <section className="live-tv-hero">
-        <div>
-          <p className="live-eyebrow">AURACAST / LIVE BROADCAST</p>
-          <h1>What's on<br /><em>right now.</em></h1>
-          <p className="live-hero-copy">Curated channels, always ready to watch. Pick a signal and settle in.</p>
-        </div>
-        <div className="live-hero-meta"><span className="live-hero-dot" />LIVE SIGNALS<br /><strong>{probed}/{channels.length || "—"}</strong> CHECKED</div>
-      </section>
+      <aside className="glass-language-nav">
+        <button type="button" className="glass-back-home" onClick={() => navigate("/")}>‹ <span>Home</span></button>
+        <div className="glass-section-label">LANGUAGES</div>
+        {(["hin", "eng"] as TvLang[]).map((language) => <button key={language} type="button" className={`glass-language-item${lang === language ? " is-active" : ""}`} onClick={() => { setLang(language); setActiveCategory(""); keepMenuOpen(); }}><span className="glass-language-icon">{language === "hin" ? "अ" : "A"}</span><span>{language === "hin" ? "Hindi" : "English"}</span><small>{language === "hin" ? "हिंदी" : "EN"}</small></button>)}
+        <div className="glass-section-label category-label">CATEGORIES</div>
+        <button type="button" className={`glass-category-item${selectedCategory === "Favourites" ? " is-active" : ""}`} onClick={() => { setActiveCategory("Favourites"); keepMenuOpen(); }}><span>★</span><b>Favourites</b><small>{favoriteChannels.length}</small></button>
+        {rails.map((rail) => <button key={rail.cat} type="button" className={`glass-category-item${selectedCategory === rail.cat ? " is-active" : ""}`} onClick={() => { setActiveCategory(rail.cat); keepMenuOpen(); }}><span>{iconFor(rail.cat)}</span><b>{rail.cat}</b><small>{rail.items.length}</small></button>)}
+      </aside>
 
-      {/* Premium 24/7 streams — hand-picked, always on top */}
-      {premium.length > 0 && (
-        <section className="live-rail live-premium-rail">
-          <div className="live-section-heading"><div><span className="live-section-kicker gold">FEATURED</span><h2>Always-on news & culture</h2></div><span className="live-rail-hint">Swipe to explore&nbsp; →</span></div>
-          <div className="live-feature-row">
-          {premium.map((p) => (
-            <button
-              key={p.channelId}
-              type="button"
-              onClick={() => playPremium(p)}
-              title={`${p.name} — ${p.caption}`}
-              className={`live-feature-card${p.channelId === premiumId ? " is-active" : ""}`}
-            >
-              <div className="live-feature-art">
-                <img src={`https://img.youtube.com/vi/${p.artId}/hqdefault.jpg`} alt={p.name} loading="lazy" />
-                <span className="live-badge"><i />LIVE</span>
-                <span className="live-feature-play">▶</span>
-              </div>
-              <div className="live-feature-copy"><strong>{p.name}</strong><span>{p.caption}</span></div>
-            </button>
-          ))}
-          </div>
-        </section>
-      )}
-
-      <div className="live-player-shell">
-        <div className="live-player-topline"><span><i className="live-topline-dot" /> ON AIR</span><span>{premiumCurrent?.name || foreverTitle || current?.name || "Choose a channel to start watching"}</span></div>
-      <div
-        ref={stageRef}
-        className="live-stage"
-      >
-        {premiumCurrent ? (
-          <iframe
-            key={premiumCurrent.channelId}
-            src={`https://www.youtube.com/embed/live_stream?channel=${premiumCurrent.channelId}&autoplay=1&rel=0`}
-            title={premiumCurrent.name}
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-            allowFullScreen
-          />
-        ) : foreverId ? (
-          <iframe
-            key={foreverId}
-            src={`https://www.youtube-nocookie.com/embed/${foreverId}?autoplay=1&rel=0&modestbranding=1`}
-            title={foreverTitle || "Forever live"}
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-            allowFullScreen
-          />
-        ) : (
-          <video ref={videoRef} playsInline controls={false} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
-        )}
-        {!premiumCurrent && !foreverId && !current && !listLoading && <div className="live-player-empty"><span>▶</span><strong>Select a channel</strong><small>Your live signal will appear here</small></div>}
-        {(foreverId || premiumCurrent || current) && <div className="live-player-overlay"><span className="live-badge"><i />LIVE</span><strong>{premiumCurrent?.name || foreverTitle || current?.name}</strong></div>}
-        {playerError && <div className="live-error">{playerError}<button type="button" onClick={() => current && playChannel(current)}>Retry</button></div>}
-      </div>
-      <div className="live-controls">
-        <button type="button" onClick={() => stepChannel(-1)} title="Previous channel">⏮</button>
-        <button type="button" className="live-control-main" onClick={() => { const v = videoRef.current; if (!v) return; if (v.paused) v.play()?.then(() => setPlaying(true)).catch(() => {}); else { v.pause(); setPlaying(false); } }} title={playing ? "Pause" : "Play"}>{playing ? "⏸" : "▶"}</button>
-        <button type="button" onClick={() => stepChannel(1)} title="Next channel">⏭</button>
-        <span className="live-control-divider" />
-        <button type="button" onClick={() => setMuted((m) => !m)} title={muted ? "Unmute" : "Mute"}>{muted ? "🔇" : "🔊"}</button>
-        <input type="range" min={0} max={1} step={0.05} value={muted ? 0 : volume} onChange={(e) => { const vol = Number(e.target.value); setVolume(vol); setMuted(vol === 0); }} aria-label="Volume" />
-        <span className="live-control-spacer" />
-        <button type="button" onClick={() => current && playChannel(current)} title="Retry stream">↻</button>
-        <button type="button" onClick={toggleFullscreen} title="Fullscreen">⛶</button>
-      </div>
-      </div>
-
-      {/* Forever live 24/7 across categories — Hindi + English only */}
-      <section className="live-rail live-forever-rail">
-        <div className="live-section-heading"><div><span className="live-section-kicker green">24 / 7</span><h2>Forever live</h2></div><span className="live-rail-hint">No scheduled breaks</span></div>
-        <div className="live-forever-row">
-          {FOREVER_SEEDS.map((s) => (
-            <button key={s.name} type="button" onClick={() => playForever(s)} title={`${s.name} — ${s.category} · Hindi/English 24/7`} className={`live-forever-card${foreverTitle === s.name && foreverId ? " is-active" : ""}`}>
-              <span className="live-forever-icon">{s.name.slice(0, 1)}</span><span><b>{resolvingForever === s.name ? "Finding live…" : s.name}</b><small>{s.category} · Hindi / English</small></span><em>↗</em>
-            </button>
-          ))}
+      <section className="glass-channel-drawer">
+        <div className="glass-drawer-head"><div><span className="glass-overline">{q ? "UNIVERSAL SEARCH" : selectedCategory.toUpperCase()}</span><h1>{q ? `${searchResults.length} results` : selectedCategory}</h1></div><button type="button" className="glass-menu-toggle" onClick={() => { setMenuOpen((value) => !value); keepMenuOpen(); }}>{menuOpen ? "Hide" : "Menu"}</button></div>
+        <div className="glass-universal-search"><span>⌕</span><input value={search} onChange={(event) => { setSearch(event.target.value); keepMenuOpen(); }} placeholder="Search every channel, language or category" /><kbd>⌘ K</kbd></div>
+        <div className="glass-channel-list">
+          {(q ? searchResults : selectedItems).slice(0, 10).map(renderCard)}
+          {!q && selectedCategory === "Favourites" && favoriteChannels.length === 0 && <div className="glass-empty-state"><strong>Your favourites live here</strong><small>Tap ☆ on any channel to make it your default list.</small></div>}
+          {!q && selectedItems.length > 10 && <div className="glass-list-note">Showing 10 of {selectedItems.length} · use next channel to continue</div>}
+          {q && searchResults.length === 0 && <div className="glass-empty-state"><strong>No signal found</strong><small>Try a channel, language, or category name.</small></div>}
         </div>
       </section>
 
-      {listLoading && <div className="live-loading"><span />Loading channel list…</div>}
-      {listError && <div className="live-error-inline">{listError}</div>}
-
-      {visible ? (
-        <section className="live-rail live-channel-rail">
-          <div className="live-section-heading"><div><span className="live-section-kicker">SEARCH RESULTS</span><h2>{visible.length} channels found</h2></div></div>
-          <div className="live-channel-row">{visible.slice(0, 200).map(renderCard)}</div>
-          {visible.length > 200 && <p className="live-muted">Showing first 200 — refine search.</p>}
-        </section>
-      ) : (
-        rails.map((rail) => (
-          <section key={rail.cat} className="live-rail live-channel-rail">
-            <div className="live-section-heading"><div><span className="live-section-kicker">CHANNEL GUIDE</span><h2>{rail.cat} <small>{String(rail.items.length).padStart(2, "0")}</small></h2></div><span className="live-rail-hint">Browse channels&nbsp; →</span></div>
-            <div className="live-channel-row">{rail.items.map(renderCard)}</div>
-          </section>
-        ))
-      )}
-      <footer className="live-tv-footer"><span>Signal health: <b><i /> {counts.playable} playable</b></span><span>Space play · M mute · F fullscreen · ←/→ channel</span><span>AURACAST TV / {lang === "hin" ? "HINDI" : "ENGLISH"}</span></footer>
+      <nav className="glass-channel-controls"><button type="button" onClick={() => { stepChannel(-1); keepMenuOpen(); }} aria-label="Previous channel">‹<small>PREV</small></button><button type="button" className="glass-play-button" onClick={() => { const video = videoRef.current; if (!video) return; if (video.paused) video.play()?.then(() => setPlaying(true)).catch(() => {}); else { video.pause(); setPlaying(false); } }} aria-label={playing ? "Pause" : "Play"}>{playing ? "Ⅱ" : "▶"}</button><button type="button" onClick={() => { stepChannel(1); keepMenuOpen(); }} aria-label="Next channel"><small>NEXT</small>›</button></nav>
+      <div className="glass-footer-hint"><span>← / → <b>switch channel</b></span><span>Space <b>play / pause</b></span><span>{lang === "hin" ? "HINDI" : "ENGLISH"} · {channels.length} CHANNELS</span></div>
+      {playerError && <div className="glass-player-error">{playerError}<button type="button" onClick={() => current && playChannel(current)}>Retry</button></div>}
+      {listLoading && <div className="glass-loading">Loading {lang === "hin" ? "Hindi" : "English"} channels…</div>}
+      {listError && <div className="glass-player-error">{listError}</div>}
     </main>
   );
 }
