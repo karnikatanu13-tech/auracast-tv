@@ -495,34 +495,9 @@ export default function LiveTV() {
         type="button"
         onClick={() => playChannel(ch)}
         title={`${ch.name}${reason ? ` — ${reason}` : ""}`}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 10,
-          minWidth: 250,
-          maxWidth: 250,
-          padding: "10px 12px",
-          borderRadius: 10,
-          border: ch.id === currentId ? "2px solid #fff" : "1px solid rgba(255,255,255,.14)",
-          background: ch.id === currentId ? "rgba(255,255,255,.1)" : "rgba(255,255,255,.04)",
-          color: "#fff",
-          cursor: "pointer",
-          textAlign: "left"
-        }}
+        className={`live-channel-card${ch.id === currentId ? " is-active" : ""}`}
       >
-        <span
-          style={{
-            width: 44,
-            height: 44,
-            borderRadius: 8,
-            flexShrink: 0,
-            display: "grid",
-            placeItems: "center",
-            background: "rgba(255,255,255,.08)",
-            fontWeight: 800,
-            overflow: "hidden"
-          }}
-        >
+        <span className="live-channel-logo">
           {ch.logo ? (
             <img
               src={ch.logo}
@@ -537,54 +512,42 @@ export default function LiveTV() {
             (ch.name || "?")[0].toUpperCase()
           )}
         </span>
-        <span style={{ minWidth: 0, flex: 1 }}>
-          <span style={{ display: "block", fontSize: 13, fontWeight: 650, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+        <span className="live-channel-copy">
+          <span className="live-channel-name">
             {ch.name}
           </span>
-          <span style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 4, fontSize: 11, color: "rgba(255,255,255,.6)" }}>
-            <i
-              style={{
-                width: 8,
-                height: 8,
-                borderRadius: "50%",
-                background: meta.color,
-                                display: "inline-block"
-              }}
-            />
+          <span className="live-channel-status">
+            <i style={{ background: meta.color }} />
             {meta.label}
             {ch.geoMarked ? " · geo-flagged" : ""}
           </span>
         </span>
+        <span className="live-channel-arrow">↗</span>
       </button>
     );
   };
 
   return (
-    <main style={{ minHeight: "100vh", background: "#08090d", color: "#fff", padding: "20px clamp(12px, 4vw, 48px) 40px" }}>
-      <header style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", marginBottom: 16 }}>
+    <main className="live-tv-page">
+      <header className="live-tv-header">
+        <div className="live-tv-brand-lockup">
         <button
           type="button"
           onClick={() => navigate("/next")}
-          style={{ background: "rgba(255,255,255,.08)", color: "#fff", border: "1px solid rgba(255,255,255,.2)", borderRadius: 8, padding: "8px 14px", cursor: "pointer" }}
+          className="live-back-button"
         >
-          ← Hub
+          <span>←</span> Hub
         </button>
-        <h1 style={{ fontSize: 22, margin: 0 }}>Live TV</h1>
-        <div style={{ display: "flex", gap: 8 }}>
+        <div className="live-tv-title"><span className="live-tv-pulse" />Live TV</div>
+        </div>
+        <div className="live-tv-header-actions">
+        <div className="live-language-switcher" aria-label="Language">
           {(["hin", "eng"] as TvLang[]).map((l) => (
             <button
               key={l}
               type="button"
               onClick={() => setLang(l)}
-              style={{
-                background: lang === l ? "#fff" : "rgba(255,255,255,.08)",
-                color: lang === l ? "#000" : "#fff",
-                border: "1px solid rgba(255,255,255,.2)",
-                borderRadius: 8,
-                padding: "8px 14px",
-                cursor: "pointer",
-                fontWeight: 700
-              }}
+              className={lang === l ? "is-active" : ""}
             >
               {l === "hin" ? "हिंदी" : "English"}
             </button>
@@ -593,106 +556,52 @@ export default function LiveTV() {
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search channels…"
-          style={{ flex: "1 1 220px", maxWidth: 340, background: "rgba(255,255,255,.07)", color: "#fff", border: "1px solid rgba(255,255,255,.2)", borderRadius: 8, padding: "9px 12px" }}
+          placeholder="Search channels"
+          className="live-search"
         />
-        <span style={{ fontSize: 12, color: "rgba(255,255,255,.6)" }}>
-          {channels.length} channels · <i style={{ ...dotStyle(STATUS_META.playable.color) }} /> {counts.playable} ·{" "}
-          <i style={{ ...dotStyle(STATUS_META.blocked.color) }} /> {counts.blocked} ·{" "}
-          <i style={{ ...dotStyle(STATUS_META.dead.color) }} /> {counts.dead} · probed {probed}/{channels.length}
-        </span>
+        <div className="live-header-stats"><strong>{channels.length || "—"}</strong> channels <span /> <b>{counts.playable}</b> ready</div>
+        </div>
       </header>
+
+      <section className="live-tv-hero">
+        <div>
+          <p className="live-eyebrow">AURACAST / LIVE BROADCAST</p>
+          <h1>What's on<br /><em>right now.</em></h1>
+          <p className="live-hero-copy">Curated channels, always ready to watch. Pick a signal and settle in.</p>
+        </div>
+        <div className="live-hero-meta"><span className="live-hero-dot" />LIVE SIGNALS<br /><strong>{probed}/{channels.length || "—"}</strong> CHECKED</div>
+      </section>
 
       {/* Premium 24/7 streams — hand-picked, always on top */}
       {premium.length > 0 && (
-        <section style={{ marginBottom: 6 }}>
-          <h2 style={{ fontSize: 16 }}>
-            <span style={{ background: "linear-gradient(90deg,#f5c86e,#e8933c)", color: "#1a1206", borderRadius: 5, padding: "2px 8px", fontSize: 12, fontWeight: 800, letterSpacing: 1, marginRight: 8 }}>PREMIUM</span>
-            Always-on news & culture
-          </h2>
-          <div style={{ display: "flex", gap: 10, overflowX: "auto", padding: "6px 2px 14px" }}>
-            {premium.map((p) => (
-              <button
-                key={p.channelId}
-                type="button"
-                onClick={() => playPremium(p)}
-                title={`${p.name} — ${p.caption}`}
-                style={{
-                  minWidth: 220,
-                  maxWidth: 220,
-                  padding: 0,
-                  borderRadius: 10,
-                  overflow: "hidden",
-                  border: p.channelId === premiumId ? "2px solid #f5c86e" : "1px solid rgba(245,200,110,.35)",
-                  background: "rgba(245,200,110,.06)",
-                  color: "#fff",
-                  cursor: "pointer",
-                  textAlign: "left"
-                }}
-              >
-                <div style={{ position: "relative" }}>
-                  <img
-                    src={`https://img.youtube.com/vi/${p.artId}/hqdefault.jpg`}
-                    alt={p.name}
-                    loading="lazy"
-                    style={{ width: "100%", aspectRatio: "16/9", objectFit: "cover", display: "block" }}
-                    onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).style.display = "none";
-                    }}
-                  />
-                  <span style={{ position: "absolute", top: 6, left: 6, background: "#e62117", borderRadius: 4, padding: "2px 6px", fontSize: 10, fontWeight: 800 }}>LIVE</span>
-                </div>
-                <div style={{ padding: "8px 10px" }}>
-                  <div style={{ fontSize: 13, fontWeight: 700 }}>{p.name}</div>
-                  <div style={{ fontSize: 11, color: "rgba(255,255,255,.6)", marginTop: 2 }}>{p.caption}</div>
-                </div>
-              </button>
-            ))}
+        <section className="live-rail live-premium-rail">
+          <div className="live-section-heading"><div><span className="live-section-kicker gold">FEATURED</span><h2>Always-on news & culture</h2></div><span className="live-rail-hint">Swipe to explore&nbsp; →</span></div>
+          <div className="live-feature-row">
+          {premium.map((p) => (
+            <button
+              key={p.channelId}
+              type="button"
+              onClick={() => playPremium(p)}
+              title={`${p.name} — ${p.caption}`}
+              className={`live-feature-card${p.channelId === premiumId ? " is-active" : ""}`}
+            >
+              <div className="live-feature-art">
+                <img src={`https://img.youtube.com/vi/${p.artId}/hqdefault.jpg`} alt={p.name} loading="lazy" />
+                <span className="live-badge"><i />LIVE</span>
+                <span className="live-feature-play">▶</span>
+              </div>
+              <div className="live-feature-copy"><strong>{p.name}</strong><span>{p.caption}</span></div>
+            </button>
+          ))}
           </div>
         </section>
       )}
 
-      {/* Forever live 24/7 across categories — Hindi + English only */}
-      <section style={{ marginBottom: 6 }}>
-        <h2 style={{ fontSize: 16 }}>
-          <span style={{ background: "#35d07f", color: "#06130c", borderRadius: 5, padding: "2px 8px", fontSize: 12, fontWeight: 800, letterSpacing: 1, marginRight: 8 }}>24/7</span>
-          Forever live
-        </h2>
-        <div style={{ display: "flex", gap: 10, overflowX: "auto", padding: "6px 2px 14px" }}>
-          {FOREVER_SEEDS.map((s) => (
-            <button
-              key={s.name}
-              type="button"
-              onClick={() => playForever(s)}
-              title={`${s.name} — ${s.category} · Hindi/English 24/7`}
-              style={{
-                minWidth: 200,
-                maxWidth: 200,
-                padding: "10px 12px",
-                borderRadius: 10,
-                border: foreverTitle === s.name && foreverId ? "2px solid #35d07f" : "1px solid rgba(53,208,127,.35)",
-                background: "rgba(53,208,127,.06)",
-                color: "#fff",
-                cursor: "pointer",
-                textAlign: "left"
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span style={{ background: "#e62117", borderRadius: 4, padding: "2px 6px", fontSize: 10, fontWeight: 800 }}>LIVE</span>
-                <span style={{ fontSize: 11, color: "rgba(255,255,255,.6)" }}>{s.category}</span>
-              </div>
-              <div style={{ fontSize: 14, fontWeight: 700, marginTop: 6 }}>
-                {resolvingForever === s.name ? "Finding live…" : s.name}
-              </div>
-              <div style={{ fontSize: 11, color: "rgba(255,255,255,.6)", marginTop: 2 }}>Hindi/English · 24/7</div>
-            </button>
-          ))}
-        </div>
-      </section>
-
+      <div className="live-player-shell">
+        <div className="live-player-topline"><span><i className="live-topline-dot" /> ON AIR</span><span>{premiumCurrent?.name || foreverTitle || current?.name || "Choose a channel to start watching"}</span></div>
       <div
         ref={stageRef}
-        style={{ position: "relative", borderRadius: 14, overflow: "hidden", background: "#000", border: "1px solid rgba(255,255,255,.14)" }}
+        className="live-stage"
       >
         {premiumCurrent ? (
           <iframe
@@ -701,7 +610,6 @@ export default function LiveTV() {
             title={premiumCurrent.name}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
             allowFullScreen
-            style={{ width: "100%", aspectRatio: "16/9", maxHeight: "56vh", border: "none", display: "block", background: "#000" }}
           />
         ) : foreverId ? (
           <iframe
@@ -710,120 +618,57 @@ export default function LiveTV() {
             title={foreverTitle || "Forever live"}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
             allowFullScreen
-            style={{ width: "100%", aspectRatio: "16/9", maxHeight: "56vh", border: "none", display: "block", background: "#000" }}
           />
         ) : (
-        <video
-          ref={videoRef}
-          playsInline
-          controls={false}
-          style={{ width: "100%", maxHeight: "56vh", aspectRatio: "16/9", background: "#000", display: "block" }}
-          onPlay={() => setPlaying(true)}
-          onPause={() => setPlaying(false)}
-        />
+          <video ref={videoRef} playsInline controls={false} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
         )}
-        {foreverId && !premiumCurrent && (
-          <div style={{ position: "absolute", top: 12, left: 12, display: "flex", gap: 8, alignItems: "center" }}>
-            <span style={{ background: "#e62117", borderRadius: 4, padding: "3px 8px", fontSize: 11, fontWeight: 800, letterSpacing: 1 }}>LIVE</span>
-            <span style={{ background: "rgba(0,0,0,.6)", borderRadius: 4, padding: "3px 8px", fontSize: 12 }}>{foreverTitle}</span>
-            <button type="button" onClick={() => { setForeverId(""); }} style={ctlBtn} title="Back to channels">✕</button>
-          </div>
-        )}
-        {premiumCurrent && (
-          <div style={{ position: "absolute", top: 12, left: 12, display: "flex", gap: 8, alignItems: "center" }}>
-            <span style={{ background: "#e62117", borderRadius: 4, padding: "3px 8px", fontSize: 11, fontWeight: 800, letterSpacing: 1 }}>LIVE</span>
-            <span style={{ background: "linear-gradient(90deg,#f5c86e,#e8933c)", color: "#1a1206", borderRadius: 4, padding: "3px 8px", fontSize: 11, fontWeight: 800 }}>{premiumCurrent.name}</span>
-            <button type="button" onClick={() => stepPremium(-1)} style={ctlBtn} title="Previous premium">⏮</button>
-            <button type="button" onClick={() => stepPremium(1)} style={ctlBtn} title="Next premium">⏭</button>
-            <button type="button" onClick={() => { setPremiumId(""); }} style={ctlBtn} title="Back to channels">✕</button>
-          </div>
-        )}
-        {current && (
-          <div style={{ position: "absolute", top: 12, left: 12, display: "flex", gap: 8, alignItems: "center" }}>
-            <span style={{ background: "#e62117", borderRadius: 4, padding: "3px 8px", fontSize: 11, fontWeight: 800, letterSpacing: 1 }}>LIVE</span>
-            <span style={{ background: "rgba(0,0,0,.6)", borderRadius: 4, padding: "3px 8px", fontSize: 12 }}>{current.name}</span>
-          </div>
-        )}
-        {playerError && (
-          <div style={{ position: "absolute", left: 12, right: 12, bottom: 64, background: "rgba(20,0,0,.85)", border: "1px solid rgba(255,60,60,.5)", borderRadius: 8, padding: "10px 14px", fontSize: 13 }}>
-            {playerError}{" "}
-            <button type="button" onClick={() => current && playChannel(current)} style={{ marginLeft: 8, background: "#fff", color: "#000", border: 0, borderRadius: 6, padding: "4px 10px", cursor: "pointer", fontWeight: 700 }}>
-              Retry
-            </button>
-          </div>
-        )}
-        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", background: "rgba(10,10,12,.92)", flexWrap: "wrap" }}>
-          <button type="button" onClick={() => stepChannel(-1)} style={ctlBtn} title="Previous channel">⏮</button>
-          <button
-            type="button"
-            onClick={() => {
-              const v = videoRef.current;
-              if (!v) return;
-              if (v.paused) v.play()?.then(() => setPlaying(true)).catch(() => {});
-              else {
-                v.pause();
-                setPlaying(false);
-              }
-            }}
-            style={ctlBtn}
-            title={playing ? "Pause" : "Play"}
-          >
-            {playing ? "⏸" : "▶"}
-          </button>
-          <button type="button" onClick={() => stepChannel(1)} style={ctlBtn} title="Next channel">⏭</button>
-          <button type="button" onClick={() => setMuted((m) => !m)} style={ctlBtn} title={muted ? "Unmute" : "Mute"}>
-            {muted ? "🔇" : "🔊"}
-          </button>
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={muted ? 0 : volume}
-            onChange={(e) => {
-              const vol = Number(e.target.value);
-              setVolume(vol);
-              setMuted(vol === 0);
-            }}
-            style={{ width: 110 }}
-            aria-label="Volume"
-          />
-          <span style={{ flex: 1 }} />
-          <button type="button" onClick={() => current && playChannel(current)} style={ctlBtn} title="Retry stream">↻</button>
-          <button type="button" onClick={toggleFullscreen} style={ctlBtn} title="Fullscreen">⛶</button>
-        </div>
+        {!premiumCurrent && !foreverId && !current && !listLoading && <div className="live-player-empty"><span>▶</span><strong>Select a channel</strong><small>Your live signal will appear here</small></div>}
+        {(foreverId || premiumCurrent || current) && <div className="live-player-overlay"><span className="live-badge"><i />LIVE</span><strong>{premiumCurrent?.name || foreverTitle || current?.name}</strong></div>}
+        {playerError && <div className="live-error">{playerError}<button type="button" onClick={() => current && playChannel(current)}>Retry</button></div>}
+      </div>
+      <div className="live-controls">
+        <button type="button" onClick={() => stepChannel(-1)} title="Previous channel">⏮</button>
+        <button type="button" className="live-control-main" onClick={() => { const v = videoRef.current; if (!v) return; if (v.paused) v.play()?.then(() => setPlaying(true)).catch(() => {}); else { v.pause(); setPlaying(false); } }} title={playing ? "Pause" : "Play"}>{playing ? "⏸" : "▶"}</button>
+        <button type="button" onClick={() => stepChannel(1)} title="Next channel">⏭</button>
+        <span className="live-control-divider" />
+        <button type="button" onClick={() => setMuted((m) => !m)} title={muted ? "Unmute" : "Mute"}>{muted ? "🔇" : "🔊"}</button>
+        <input type="range" min={0} max={1} step={0.05} value={muted ? 0 : volume} onChange={(e) => { const vol = Number(e.target.value); setVolume(vol); setMuted(vol === 0); }} aria-label="Volume" />
+        <span className="live-control-spacer" />
+        <button type="button" onClick={() => current && playChannel(current)} title="Retry stream">↻</button>
+        <button type="button" onClick={toggleFullscreen} title="Fullscreen">⛶</button>
+      </div>
       </div>
 
-      {listLoading && <p style={{ color: "rgba(255,255,255,.6)" }}>Loading channel list…</p>}
-      {listError && <p style={{ color: "#ff8080" }}>{listError}</p>}
+      {/* Forever live 24/7 across categories — Hindi + English only */}
+      <section className="live-rail live-forever-rail">
+        <div className="live-section-heading"><div><span className="live-section-kicker green">24 / 7</span><h2>Forever live</h2></div><span className="live-rail-hint">No scheduled breaks</span></div>
+        <div className="live-forever-row">
+          {FOREVER_SEEDS.map((s) => (
+            <button key={s.name} type="button" onClick={() => playForever(s)} title={`${s.name} — ${s.category} · Hindi/English 24/7`} className={`live-forever-card${foreverTitle === s.name && foreverId ? " is-active" : ""}`}>
+              <span className="live-forever-icon">{s.name.slice(0, 1)}</span><span><b>{resolvingForever === s.name ? "Finding live…" : s.name}</b><small>{s.category} · Hindi / English</small></span><em>↗</em>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {listLoading && <div className="live-loading"><span />Loading channel list…</div>}
+      {listError && <div className="live-error-inline">{listError}</div>}
 
       {visible ? (
-        <section style={{ marginTop: 18 }}>
-          <h2 style={{ fontSize: 16 }}>Results ({visible.length})</h2>
-          <div style={{ display: "flex", gap: 10, overflowX: "auto", padding: "6px 2px 14px" }}>
-            {visible.slice(0, 200).map(renderCard)}
-          </div>
-          {visible.length > 200 && <p style={{ color: "rgba(255,255,255,.5)", fontSize: 12 }}>Showing first 200 — refine search.</p>}
+        <section className="live-rail live-channel-rail">
+          <div className="live-section-heading"><div><span className="live-section-kicker">SEARCH RESULTS</span><h2>{visible.length} channels found</h2></div></div>
+          <div className="live-channel-row">{visible.slice(0, 200).map(renderCard)}</div>
+          {visible.length > 200 && <p className="live-muted">Showing first 200 — refine search.</p>}
         </section>
       ) : (
         rails.map((rail) => (
-          <section key={rail.cat} style={{ marginTop: 18 }}>
-            <h2 style={{ fontSize: 16 }}>
-              {rail.cat} <span style={{ color: "rgba(255,255,255,.45)", fontSize: 12 }}>({rail.items.length})</span>
-            </h2>
-            <div style={{ display: "flex", gap: 10, overflowX: "auto", padding: "6px 2px 14px" }}>
-              {rail.items.map(renderCard)}
-            </div>
+          <section key={rail.cat} className="live-rail live-channel-rail">
+            <div className="live-section-heading"><div><span className="live-section-kicker">CHANNEL GUIDE</span><h2>{rail.cat} <small>{String(rail.items.length).padStart(2, "0")}</small></h2></div><span className="live-rail-hint">Browse channels&nbsp; →</span></div>
+            <div className="live-channel-row">{rail.items.map(renderCard)}</div>
           </section>
         ))
       )}
-      <footer style={{ marginTop: 20, fontSize: 12, color: "rgba(255,255,255,.5)", display: "flex", gap: 14, flexWrap: "wrap" }}>
-        <span><i style={{ ...dotStyle("#35d07f") }} /> Playable</span>
-        <span><i style={{ ...dotStyle("#ffb020") }} /> Blocked (geo/region)</span>
-        <span><i style={{ ...dotStyle("#ff525d") }} /> Can't play here</span>
-        <span><i style={{ ...dotStyle("#8a8f98") }} /> Untested</span>
-        <span>Keys: Space play · M mute · F fullscreen · ←/→ channel</span>
-      </footer>
+      <footer className="live-tv-footer"><span>Signal health: <b><i /> {counts.playable} playable</b></span><span>Space play · M mute · F fullscreen · ←/→ channel</span><span>AURACAST TV / {lang === "hin" ? "HINDI" : "ENGLISH"}</span></footer>
     </main>
   );
 }
