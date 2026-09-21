@@ -37,9 +37,7 @@ import {
   X
 } from "lucide-react";
 import React, { useEffect, useRef, useState } from "react";
-
-// YouTube Data API v3 Key
-const YOUTUBE_API_KEY = "AIzaSyBTbhX6g1vHrrXxfXvnICet7deUeH2eN98";
+import { YOUTUBE_API_KEY, isYtApiPaused } from "../lib/ytApi";
 
 export interface YtVideo {
   id: string;
@@ -112,6 +110,7 @@ export interface WatchRecord {
   duration?: string;
   timeAgo?: string;
   isLive?: boolean;
+  isShort?: boolean;
 }
 
 // Dedicated Official Red YouTube Shorts Logo SVG
@@ -260,6 +259,11 @@ export default function YouTubeTV() {
   // Dedicated Full-screen Shorts Cache (3 past + 2 upcoming = max 5 in memory)
   const [shortsCache, setShortsCache] = useState<YtVideo[]>([]);
   const [activeShortIdx, setActiveShortIdx] = useState<number>(0);
+  // Live mirror so keyboard/wheel handlers never act on a stale index
+  const activeShortIdxRef = useRef<number>(0);
+  useEffect(() => {
+    activeShortIdxRef.current = activeShortIdx;
+  }, [activeShortIdx]);
   const [isFetchingUpcomingShorts, setIsFetchingUpcomingShorts] = useState<boolean>(false);
 
   // Watch Time & Liked Store (Zero Hardcoding!)
@@ -338,6 +342,7 @@ export default function YouTubeTV() {
   const affinityQueryIndexRef = useRef<number>(0);
   const queryPageTokensRef = useRef<Record<string, string>>({});
   const lastShortsWheelRef = useRef<number>(0);
+  const shortTouchStartYRef = useRef<number | null>(null);
 
   // Auto-scroll AI Banner every 5 seconds
   useEffect(() => {
@@ -360,6 +365,7 @@ export default function YouTubeTV() {
 
   // Fetch real channel avatar logos from YouTube Data API (up to 50 at once)
   const fetchChannelAvatars = async (channelIds: string[]) => {
+    if (isYtApiPaused()) return;
     if (!channelIds || channelIds.length === 0) return;
     const missing = Array.from(new Set(channelIds)).filter(
       (id) => id && !channelAvatarCacheRef.current[id] && !channelAvatars[id]
@@ -423,6 +429,7 @@ export default function YouTubeTV() {
   // BATCH HYDRATION HELPER (Strict Hindi/English Filter, Duration, Short Classification)
   // ---------------------------------------------------------------------------
   const hydrateVideoBatch = async (videoIds: string[]): Promise<YtVideo[]> => {
+    if (isYtApiPaused()) return [];
     if (!videoIds || videoIds.length === 0) return [];
     try {
       const idsParam = Array.from(new Set(videoIds)).slice(0, 50).join(",");
@@ -510,6 +517,7 @@ export default function YouTubeTV() {
   // ---------------------------------------------------------------------------
   const homeMpPageTokenRef = useRef<string>("");
   const fetchMostPopularIds = async (maxResults = 25): Promise<string[]> => {
+    if (isYtApiPaused()) return [];
     try {
       const tokenParam = homeMpPageTokenRef.current
         ? `&pageToken=${homeMpPageTokenRef.current}`
@@ -550,7 +558,8 @@ export default function YouTubeTV() {
         views: video.views,
         duration: video.duration,
         timeAgo: video.timeAgo,
-        isLive: video.isLive
+        isLive: video.isLive,
+        isShort: video.isShort
       };
 
       const nextList = [record, ...prev.filter((r) => r.id !== video.id)].slice(0, 60);
@@ -682,6 +691,7 @@ export default function YouTubeTV() {
   // FETCH TOP 15 AI RELEVANT VIDEOS FOR HERO CAROUSEL BANNER
   // ---------------------------------------------------------------------------
   const fetchBannerVideos = async (topic?: string, channel?: string) => {
+    if (isYtApiPaused()) return;
     try {
       const affinities = deriveWatchAffinities(watchRecords);
       const topTopic = topic || affinities.primaryTopic || watchtimeTopic;
@@ -729,6 +739,7 @@ export default function YouTubeTV() {
     maxResults: number,
     pageToken: string
   ): Promise<{ videos: YtVideo[]; nextPageToken: string | null }> => {
+    if (isYtApiPaused()) return { videos: [], nextPageToken: null };
     const keepToken: { videos: YtVideo[]; nextPageToken: string | null } = {
       videos: [],
       nextPageToken: pageToken || null
@@ -788,7 +799,7 @@ export default function YouTubeTV() {
 
   // Infinite live: +20 per scroll (10 news + 5 comedy + 5 movies), stops at real end
   const loadMoreLiveStreams = async () => {
-    if (isLoadingMoreLive || liveExhausted) return;
+    if (isLoadingMoreLive || liveExhausted || isYtApiPaused()) return;
     setIsLoadingMoreLive(true);
     try {
       const t = livePageTokensRef.current;
@@ -854,6 +865,7 @@ export default function YouTubeTV() {
   // FETCH SHORTS FEED (For Interspersed Home Panels)
   // ---------------------------------------------------------------------------
   const fetchShortsFeed = async () => {
+    if (isYtApiPaused()) return;
     try {
       const affinities = deriveWatchAffinities(watchRecords);
       const query = affinities.primaryTopic || affinities.primaryChannel || "trending";
@@ -887,7 +899,7 @@ export default function YouTubeTV() {
   const shortsPageTokenRef = useRef<string>("");
   const shortsPageQueryRef = useRef<string>("");
   const fetchUpcomingShorts = async (countToFetch = 2) => {
-    if (isFetchingUpcomingShorts) return;
+    if (isFetchingUpcomingShorts || isYtApiPaused()) return;
     setIsFetchingUpcomingShorts(true);
     try {
       const affinities = deriveWatchAffinities(watchRecords);
@@ -938,8 +950,9 @@ export default function YouTubeTV() {
   };
 
   const handleNextShort = () => {
+    const curIdx = activeShortIdxRef.current;
+    const nextIdx = curIdx + 1;
     setShortsCache((prev) => {
-      const nextIdx = activeShortIdx + 1;
       const upcomingCount = prev.length - (nextIdx + 1);
       if (upcomingCount < 2) {
         fetchUpcomingShorts(2);
@@ -948,9 +961,11 @@ export default function YouTubeTV() {
       // If more than 3 past shorts, prune the oldest past short to keep cache at max 3 past + 2 upcoming
       if (nextIdx > 2) {
         const pruned = prev.slice(1);
+        activeShortIdxRef.current = 2;
         setActiveShortIdx(2);
         return pruned;
       } else if (nextIdx < prev.length) {
+        activeShortIdxRef.current = nextIdx;
         setActiveShortIdx(nextIdx);
         return prev;
       }
@@ -959,7 +974,11 @@ export default function YouTubeTV() {
   };
 
   const handlePrevShort = () => {
-    setActiveShortIdx((prev) => (prev > 0 ? prev - 1 : 0));
+    setActiveShortIdx((prev) => {
+      const next = prev > 0 ? prev - 1 : 0;
+      activeShortIdxRef.current = next;
+      return next;
+    });
   };
 
   const handleShortsWheel = (e: React.WheelEvent) => {
@@ -973,6 +992,39 @@ export default function YouTubeTV() {
       handlePrevShort();
     }
   };
+
+  // Touch swipe scroll for Shorts (phones, trackpads without wheel, TV touch)
+  const handleShortsTouchStart = (e: React.TouchEvent) => {
+    const t = e.touches[0];
+    shortTouchStartYRef.current = t ? t.clientY : null;
+  };
+
+  const handleShortsTouchEnd = (e: React.TouchEvent) => {
+    const startY = shortTouchStartYRef.current;
+    shortTouchStartYRef.current = null;
+    if (startY === null) return;
+    const t = e.changedTouches[0];
+    if (!t) return;
+    const dy = startY - t.clientY;
+    if (dy > 40) handleNextShort();
+    else if (dy < -40) handlePrevShort();
+  };
+
+  // Shorts watch history: bank real elapsed seconds for the outgoing short
+  // (cleanup runs on short change, tab leave, or unmount). Minimum 2s —
+  // swipe-pasts don't pollute history.
+  useEffect(() => {
+    if (activeNav !== "Shorts") return;
+    const current = shortsCache[activeShortIdx];
+    if (!current?.id) return;
+    const startedAt = Date.now();
+    return () => {
+      const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+      if (elapsed >= 2) {
+        syncWatchRecord({ ...current, isShort: true }, elapsed);
+      }
+    };
+  }, [activeNav, activeShortIdx, shortsCache]);
 
   // Auto clear shorts cache when closing/leaving Shorts tab
   useEffect(() => {
@@ -991,6 +1043,11 @@ export default function YouTubeTV() {
   // ---------------------------------------------------------------------------
   const fetchDynamicHomeFeed = async (isInitial = false) => {
     if (isInitial) setIsRefreshing(true);
+    if (isYtApiPaused()) {
+      setFeedError("YouTube API is paused for testing — no quota is being used.");
+      setIsRefreshing(false);
+      return;
+    }
 
     const affinities = deriveWatchAffinities(watchRecords);
     const { primaryChannel, primaryTopic, affinityQueries } = affinities;
@@ -1104,12 +1161,38 @@ export default function YouTubeTV() {
     }
   }, [homeFeed, bannerVideos.length]);
 
-  // Cross-page resume: /next writes {id} to aura_yt_resume_request,
-  // /youtube picks it up once on mount and resumes via real history.
+  // Cross-page handoffs from /next (consumed once on mount):
+  //  1. aura_yt_play_request {id}  -> hydrate + play that video
+  //  2. aura_yt_search_request {q} -> run that trailer search
+  //  3. aura_yt_resume_request {id} -> resume from real history
   const resumeConsumedRef = useRef(false);
   useEffect(() => {
     if (resumeConsumedRef.current) return;
     resumeConsumedRef.current = true;
+
+    let playId = "";
+    let searchQ = "";
+    try {
+      const playRaw = localStorage.getItem("aura_yt_play_request");
+      if (playRaw) playId = (JSON.parse(playRaw) as { id?: string }).id || "";
+      localStorage.removeItem("aura_yt_play_request");
+      const searchRaw = localStorage.getItem("aura_yt_search_request");
+      if (searchRaw) searchQ = (JSON.parse(searchRaw) as { q?: string }).q || "";
+      localStorage.removeItem("aura_yt_search_request");
+    } catch {}
+
+    if (playId) {
+      hydrateVideoBatch([playId]).then((vids) => {
+        if (vids[0]) playVideo(vids[0]);
+        else triggerToast("Video unavailable right now");
+      });
+      return;
+    }
+    if (searchQ) {
+      setSearchQuery(searchQ);
+      handleSearchSubmit(undefined, searchQ);
+      return;
+    }
     let reqId = "";
     try {
       const raw = localStorage.getItem("aura_yt_resume_request");
@@ -1141,7 +1224,7 @@ export default function YouTubeTV() {
   // INFINITE SCROLL LOADER (Strict Deduplication & Language Filter)
   // ---------------------------------------------------------------------------
   const loadMoreFeed = async () => {
-    if (isLoadingMore) return;
+    if (isLoadingMore || isYtApiPaused()) return;
     setIsLoadingMore(true);
 
     try {
@@ -1372,6 +1455,11 @@ export default function YouTubeTV() {
     }
 
     setIsRefreshing(true);
+    if (isYtApiPaused()) {
+      setFeedError("YouTube API is paused for testing — no quota is being used.");
+      setIsRefreshing(false);
+      return;
+    }
     try {
       let url = "";
       if (!formatId.includes(" ")) {
@@ -1633,12 +1721,18 @@ export default function YouTubeTV() {
       } else if ((e.key === "p" || e.key === "P") && playingVideo) {
         e.preventDefault();
         playPrevVideo();
+      } else if (e.key === "ArrowDown" && !playingVideo && activeNav === "Shorts") {
+        e.preventDefault();
+        handleNextShort();
+      } else if (e.key === "ArrowUp" && !playingVideo && activeNav === "Shorts") {
+        e.preventDefault();
+        handlePrevShort();
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [playingVideo, isMiniplayer, searchOpen, isPlaying, currentTime, ccEnabled, speedMenuOpen, qualityMenuOpen, showControls]);
+  }, [playingVideo, isMiniplayer, searchOpen, isPlaying, currentTime, ccEnabled, speedMenuOpen, qualityMenuOpen, showControls, activeNav]);
 
   // Toggle Like
   const toggleLike = (video: YtVideo) => {
@@ -1656,20 +1750,26 @@ export default function YouTubeTV() {
   // ---------------------------------------------------------------------------
   // SEARCH HANDLER (Searches both LIVE streams & regular videos, ensures duration)
   // ---------------------------------------------------------------------------
-  const handleSearchSubmit = async (e?: React.FormEvent) => {
+  const handleSearchSubmit = async (e?: React.FormEvent, overrideQuery?: string) => {
     if (e) e.preventDefault();
-    if (!searchQuery.trim()) return;
+    const activeQuery = (overrideQuery ?? searchQuery).trim();
+    if (!activeQuery) return;
 
     setIsSearching(true);
+    if (isYtApiPaused()) {
+      triggerToast("YouTube API is paused for testing");
+      setIsSearching(false);
+      return;
+    }
     try {
       // 1. Search for live events matching query
       const liveSearchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&eventType=live&type=video&maxResults=8&q=${encodeURIComponent(
-        searchQuery
+        activeQuery
       )}&key=${YOUTUBE_API_KEY}`;
 
       // 2. Search for regular video results
       const generalSearchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=24&q=${encodeURIComponent(
-        searchQuery
+        activeQuery
       )}&key=${YOUTUBE_API_KEY}`;
 
       const [liveRes, genRes] = await Promise.all([
@@ -2307,7 +2407,7 @@ export default function YouTubeTV() {
         {/* Fit in screen, no page scroll, right controls, 3+2 cache      */}
         {/* ============================================================= */}
         {activeNav === "Shorts" && (
-          <div className="yt-tv-shorts-fullscreen-page" onWheel={handleShortsWheel}>
+          <div className="yt-tv-shorts-fullscreen-page" onWheel={handleShortsWheel} onTouchStart={handleShortsTouchStart} onTouchEnd={handleShortsTouchEnd}>
             <div className="yt-tv-shorts-scroll-hint">
               <ChevronUp size={12} /> Scroll or use arrow keys for next short <ChevronDown size={12} />
             </div>

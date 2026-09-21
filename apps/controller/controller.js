@@ -4,11 +4,10 @@
  */
 
 import { EventTypes, parseMessage, serializeMessage } from '../../shared/protocol/protocol.js';
-import { enforceFullscreen, mountFullscreenButton } from '../../shared/fullscreen/fullscreen.js';
+import { enforceFullscreen } from '../../shared/fullscreen/fullscreen.js';
 
 // Project rule: every page opens in fullscreen.
 enforceFullscreen();
-mountFullscreenButton();
 
 class PhoneController {
   constructor() {

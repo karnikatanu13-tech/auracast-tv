@@ -5,3 +5,4 @@ node_modules/
 .env
 .env.*
 server/yt-config.json
+.freebuff/

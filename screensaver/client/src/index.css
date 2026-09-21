@@ -339,6 +339,10 @@ h1 span { color: var(--lime); }
 /* Android TV streaming home: cinematic hero + content rails */
 .tv-home { position: relative; min-height: 100svh; overflow: hidden; color: #f6f7fb; background: #08090d; font-family: var(--font); isolation: isolate; }
 .tv-home-bg { position: absolute; inset: 0 0 18%; z-index: -3; background-position: center 38%; background-size: cover; filter: saturate(.88) brightness(.85); transform: scale(1.025); animation: tv-home-hero-in 900ms var(--ease) both; }
+/* Blur-fill hero: sharp layer never crops (contain), blurred layer fills the frame */
+.tv-home-bg-blur, .tv-home-bg-sharp { position: absolute; inset: 0; background-position: center; }
+.tv-home-bg-blur { background-size: cover; filter: blur(42px) brightness(.5) saturate(1.25); transform: scale(1.12); }
+.tv-home-bg-sharp { background-size: contain; background-repeat: no-repeat; }
 .tv-home-shade { position: absolute; inset: 0; z-index: -2; background: linear-gradient(90deg, rgba(5,7,13,.92) 0%, rgba(5,7,13,.57) 35%, rgba(5,7,13,.12) 72%, rgba(5,7,13,.28) 100%), linear-gradient(0deg, #08090d 0%, rgba(8,9,13,.82) 16%, rgba(8,9,13,.04) 58%, rgba(8,9,13,.5) 100%); }
 .tv-home::after { content: ""; position: absolute; inset: 0; z-index: -1; opacity: .09; pointer-events: none; background-image: linear-gradient(rgba(255,255,255,.06) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.06) 1px, transparent 1px); background-size: 90px 90px; mask-image: linear-gradient(transparent, #000 32%, transparent 84%); }
 .tv-nav { position: relative; z-index: 5; display: flex; align-items: center; gap: 45px; width: min(100% - 94px, 1780px); margin: 0 auto; padding-top: 28px; }
@@ -358,10 +362,10 @@ h1 span { color: var(--lime); }
 .tv-search-popover input { width: 100%; border: 0; outline: 0; color: #fff; background: transparent; font: inherit; font-size: 12px; }
 .tv-search-popover input::placeholder { color: #777d8c; }
 .tv-hero { position: relative; display: flex; align-items: center; width: min(100% - 94px, 1780px); min-height: 450px; margin: 0 auto; }
-.tv-hero-copy { width: min(47%, 640px); padding: 70px 0 25px 5%; animation: tv-copy-in 700ms var(--ease) 100ms both; }
+.tv-hero-copy { width: min(47%, 640px); padding: 70px 0 25px 5%; animation: tv-copy-in 550ms var(--ease) 60ms both; }
 .tv-hero-kicker { display: flex; align-items: center; gap: 9px; color: #b6cbef; font-size: 10px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; }
 .tv-live-dot { width: 6px; height: 6px; border-radius: 50%; background: #ff5b68; box-shadow: 0 0 10px #ff5b68; }
-.tv-hero h1 { max-width: 600px; margin: 25px 0 22px; white-space: pre-line; color: #fff; font-size: clamp(4.5rem, 7vw, 8rem); font-weight: 430; letter-spacing: -.105em; line-height: .82; text-shadow: 0 8px 35px rgba(0,0,0,.25); }
+.tv-hero h1 { max-width: 620px; margin: 14px 0 12px; white-space: pre-line; color: #fff; font-size: clamp(3.2rem, 5vw, 5.6rem); font-weight: 430; letter-spacing: -.105em; line-height: .9; text-shadow: 0 8px 35px rgba(0,0,0,.25); }
 .tv-meta { display: flex; align-items: center; gap: 16px; color: rgba(255,255,255,.65); font-size: 11px; }
 .tv-meta > span:first-child { padding: 3px 6px; border: 1px solid rgba(255,255,255,.42); border-radius: 3px; color: #fff; }
 .tv-stars { color: #f5c977; letter-spacing: .12em; }
@@ -557,7 +561,7 @@ h1 span { color: var(--lime); }
 .tv-hero-copy h1 { animation: tv-hero-title-in 820ms cubic-bezier(.22,.8,.22,1) 110ms both; }
 .tv-hero-copy .tv-meta, .tv-hero-copy p, .tv-hero-copy .tv-hero-actions { animation: tv-hero-details-in 650ms cubic-bezier(.22,.8,.22,1) 210ms both; }
 .tv-hero-copy .tv-hero-kicker { animation: tv-hero-details-in 560ms cubic-bezier(.22,.8,.22,1) 40ms both; }
-@keyframes tv-hero-crossfade { 0% { opacity: 0; transform: scale(1.055) translate3d(18px, 0, 0); filter: saturate(1.05) brightness(1.04); } 42% { opacity: 1; } 100% { opacity: 1; transform: scale(1.015) translate3d(0, 0, 0); filter: saturate(1.2) brightness(1.2); } }
+@keyframes tv-hero-crossfade { 0% { opacity: 0; transform: scale(1.045); } 100% { opacity: 1; transform: scale(1.025); } }
 @keyframes tv-hero-copy-in { 0% { opacity: 0; transform: translate3d(-18px, 10px, 0); } 100% { opacity: 1; transform: translate3d(0, 0, 0); } }
 @keyframes tv-hero-title-in { 0% { opacity: 0; transform: translate3d(-12px, 14px, 0) scale(.985); filter: blur(4px); } 100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); filter: blur(0); } }
 @keyframes tv-hero-details-in { 0% { opacity: 0; transform: translateY(8px); } 100% { opacity: 1; transform: translateY(0); } }
@@ -574,7 +578,7 @@ h1 span { color: var(--lime); }
 .tv-home-bg-next.tv-slide-right { animation-name: tv-hero-crossfade; }
 .tv-direction-left .tv-hero-copy, .tv-direction-left.tv-hero-copy { animation-name: tv-hero-copy-in-left; }
 .tv-direction-right .tv-hero-copy, .tv-direction-right.tv-hero-copy { animation-name: tv-hero-copy-in; }
-@keyframes tv-hero-crossfade-left { 0% { opacity: 0; transform: scale(1.055) translate3d(-18px, 0, 0); filter: saturate(1.05) brightness(1.04); } 42% { opacity: 1; } 100% { opacity: 1; transform: scale(1.015) translate3d(0, 0, 0); filter: saturate(1.2) brightness(1.2); } }
+@keyframes tv-hero-crossfade-left { 0% { opacity: 0; transform: scale(1.045) translate3d(-14px, 0, 0); } 100% { opacity: 1; transform: scale(1.025) translate3d(0, 0, 0); } }
 @keyframes tv-hero-copy-in-left { 0% { opacity: 0; transform: translate3d(18px, 10px, 0); } 100% { opacity: 1; transform: translate3d(0, 0, 0); } }
 .tv-nav-actions button:focus-visible, .tv-nav-links button:focus-visible, .tv-subnav button:focus-visible, .tv-content-card:focus-visible, .tv-primary:focus-visible, .tv-secondary:focus-visible { outline: 2px solid #fff; outline-offset: 4px; }
 @media (prefers-reduced-motion: reduce) { .tv-home-bg-next.tv-slide-left, .tv-home-bg-next.tv-slide-right, .tv-direction-left .tv-hero-copy, .tv-direction-right .tv-hero-copy { animation: none; } }
@@ -630,8 +634,8 @@ h1 span { color: var(--lime); }
 /* Prototype performance mode: four assets, no animated filters, opacity/transform only. */
 .tv-home-bg { filter: saturate(1.08) brightness(1.1); }
 .tv-home-bg-next { animation-duration: 620ms; }
-@keyframes tv-hero-crossfade { 0% { opacity: 0; transform: translate3d(12px, 0, 0) scale(1.025); } 100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1.01); } }
-@keyframes tv-hero-crossfade-left { 0% { opacity: 0; transform: translate3d(-12px, 0, 0) scale(1.025); } 100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1.01); } }
+@keyframes tv-hero-crossfade { 0% { opacity: 0; transform: translate3d(12px, 0, 0) scale(1.03); } 100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1.025); } }
+@keyframes tv-hero-crossfade-left { 0% { opacity: 0; transform: translate3d(-12px, 0, 0) scale(1.03); } 100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1.025); } }
 .tv-hero-copy { animation-duration: 420ms; }
 .tv-hero-copy h1 { animation-duration: 480ms; filter: none; }
 
@@ -1465,3 +1469,13 @@ h1 span { color: var(--lime); }
 
 
 
+
+/* Hub readability: horizontal sliding rails (never wrapping rows),
+   larger cards and titles. Appended last so it wins the cascade. */
+.tv-card-row { display: flex; gap: 14px; overflow-x: auto; padding: 4px 1% 16px; scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.25) transparent; }
+.tv-card-row::-webkit-scrollbar { height: 6px; }
+.tv-card-row::-webkit-scrollbar-thumb { border-radius: 99px; background: rgba(255,255,255,.22); }
+.tv-content-card { flex: 0 0 clamp(190px, 17.5vw, 265px); scroll-snap-align: start; }
+.tv-card-image { height: clamp(140px, 12.5vw, 215px); }
+.tv-content-card strong { font-size: 14px; }
+.tv-content-card > span:last-child { font-size: 11px; }

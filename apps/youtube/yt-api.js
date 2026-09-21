@@ -16,6 +16,17 @@ export { TOPICS };
 // but this hardcoded key is always the fallback so the app works OOTB.
 export const HARDCODED_YOUTUBE_API_KEY = 'AIzaSyBTbhX6g1vHrrXxfXvnICet7deUeH2eN98';
 
+// Central kill-switch (quota protection while testing).
+// Live by default; pause with localStorage.setItem('aura_yt_paused','1').
+function isYtPaused() {
+  try {
+    const v = localStorage.getItem('aura_yt_paused');
+    if (v === '0' || v === 'false') return false;
+    if (v === '1' || v === 'true') return true;
+  } catch {}
+  return false;
+}
+
 export class YouTubeService {
   constructor() {
     let stored = '';
@@ -60,7 +71,7 @@ export class YouTubeService {
    * Fetch most popular or categorized videos — live only.
    */
   async getVideos(category = 'all', maxResults = 24) {
-    if (!this.useLiveApi || !this.apiKey) return [];
+    if (isYtPaused() || !this.useLiveApi || !this.apiKey) return [];
 
     const norm = (category || 'all').toLowerCase();
 
@@ -108,7 +119,7 @@ export class YouTubeService {
   async search(query, filter = 'all') {
     const q = (query || '').trim();
     if (!q) return this.getVideos('all');
-    if (!this.useLiveApi || !this.apiKey) return [];
+    if (isYtPaused() || !this.useLiveApi || !this.apiKey) return [];
 
     try {
       const url = `/api/yt/search?q=${encodeURIComponent(q)}&type=video,channel&filter=${encodeURIComponent(filter)}&key=${encodeURIComponent(this.apiKey)}`;
@@ -131,7 +142,7 @@ export class YouTubeService {
    * Fetch details for a specific video — live only, null when unavailable.
    */
   async getVideoDetails(videoId) {
-    if (!videoId || !this.useLiveApi || !this.apiKey) return null;
+    if (!videoId || isYtPaused() || !this.useLiveApi || !this.apiKey) return null;
     try {
       const url = `/api/yt/videos?id=${encodeURIComponent(videoId)}&key=${encodeURIComponent(this.apiKey)}`;
       const res = await fetch(url);
@@ -152,7 +163,7 @@ export class YouTubeService {
    * Fetch comments for video — live only, [] when unavailable.
    */
   async getComments(videoId) {
-    if (!videoId || !this.useLiveApi || !this.apiKey) return [];
+    if (!videoId || isYtPaused() || !this.useLiveApi || !this.apiKey) return [];
     try {
       const url = `/api/yt/comments?videoId=${encodeURIComponent(videoId)}&key=${encodeURIComponent(this.apiKey)}`;
       const res = await fetch(url);

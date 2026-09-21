@@ -301,7 +301,7 @@ const server = http.createServer(async (req, res) => {
     filePath = path.join(ROOT_DIR, 'screensaver', 'dist', 'public', 'index.html');
   } else if (pathname === '/tv' || pathname === '/tv/' || pathname === '/home.html' || pathname === '/home') {
     filePath = path.join(ROOT_DIR, 'apps', 'tv', 'index.html');
-  } else if (pathname === '/youtube' || pathname === '/youtube/' || pathname === '/yt' || pathname === '/yt/') {
+  } else if (pathname === '/youtube' || pathname === '/youtube/' || pathname === '/yt' || pathname === '/yt/' || pathname === '/youtube-splash' || pathname === '/youtube-splash/' || pathname === '/livetv' || pathname === '/livetv/') {
     filePath = path.join(ROOT_DIR, 'screensaver', 'dist', 'public', 'index.html');
   } else if (pathname === '/youtube-classic' || pathname === '/youtube.html') {
     filePath = path.join(ROOT_DIR, 'apps', 'youtube', 'index.html');
