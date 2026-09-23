@@ -81,7 +81,7 @@
 
 @keyframes spin { to { transform: rotate(360deg); } }
 
-@media (max-width: 140px) {
+@media (max-width: 700px) {
   .storage-header, .storage-shell, .file-list-section { width: calc(100% - 7.2px); }
   .storage-header { padding: 4.4px 0; }
   .storage-user span { display: none; }

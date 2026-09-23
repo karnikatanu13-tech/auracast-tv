@@ -103,7 +103,7 @@
 
 @keyframes timelineFill { to { width: 100%; } }
 
-@media (max-width: 120px) {
+@media (max-width: 600px) {
   .timeline { top: 3.2px; width: 34vw; }
   .timeline-label { top: 1.8px; left: calc(50% + 17vw + 1.6px); font-size: 1.4px; }
 }
@@ -132,7 +132,7 @@
 .next-page a:hover { color: #fff; }
 
 /* Overrides AFTER bases: equal-specificity h1 rules must win when queried. */
-@media (max-width: 120px) {
+@media (max-width: 600px) {
   .splash-header, .splash-footer { width: calc(100% - 7.2px); }
   .splash-header { padding-top: 4.8px; font-size: 1.6px; }
   .tiny-location { max-width: 24px; text-align: right; line-height: 1.4; }
@@ -148,7 +148,7 @@
 /* Short landscape (phones in landscape, ~850x390 CSS px): constrain the
    splash composition by viewport HEIGHT, not width, or the square stage and
    rings overflow while the wordmark collapses. */
-@media (max-height: 100px) {
+@media (max-height: 500px) {
   .splash-center { width: min(94vh, 112px); }
   .splash-screen h1 { font-size: clamp(2.6rem, 11vh, 4.2rem); }
   .ring-back { width: 80%; height: 80%; }
