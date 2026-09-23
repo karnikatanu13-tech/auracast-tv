@@ -1302,7 +1302,7 @@ export default function YouTubeTV() {
           loadMoreFeed();
         }
       },
-      { rootMargin: "350px" }
+      { rootMargin: "70px" }
     );
 
     if (loadMoreHomeTriggerRef.current) {
@@ -1324,7 +1324,7 @@ export default function YouTubeTV() {
           loadMoreLiveStreams();
         }
       },
-      { rootMargin: "350px" }
+      { rootMargin: "70px" }
     );
 
     if (loadMoreLiveTriggerRef.current) {
@@ -1827,7 +1827,7 @@ export default function YouTubeTV() {
       {/* Toast Alert */}
       {toastMessage && (
         <div className="yt-tv-toast-alert">
-          <Sparkles size={14} color="#ff1f2d" />
+          <Sparkles size={2.8} color="#ff1f2d" />
           <span>{toastMessage}</span>
         </div>
       )}
@@ -1844,7 +1844,7 @@ export default function YouTubeTV() {
           style={{ cursor: "pointer" }}
         >
           <span className="yt-tv-play-logo">
-            <Play size={14} fill="currentColor" />
+            <Play size={2.8} fill="currentColor" />
           </span>
           <b>YouTube</b>
           <small>TV</small>
@@ -1874,7 +1874,7 @@ export default function YouTubeTV() {
                 if (label === "Home") setSearchResults([]);
               }}
             >
-              <Icon size={16} />
+              <Icon size={3.2} />
               {label === "Live" && <span style={{ color: "#ff3b47", marginRight: "-4px" }}>●</span>}
               {label}
             </button>
@@ -1890,7 +1890,7 @@ export default function YouTubeTV() {
             title="Refresh Feed (New Videos & Live Streams)"
             style={{ display: "flex", alignItems: "center", justifyContent: "center" }}
           >
-            <RefreshCw size={18} className={isRefreshing ? "is-spinning" : ""} />
+            <RefreshCw size={3.6} className={isRefreshing ? "is-spinning" : ""} />
           </button>
 
           {/* Search Toggle */}
@@ -1899,7 +1899,7 @@ export default function YouTubeTV() {
             onClick={() => setSearchOpen((open) => !open)}
             aria-label="Search"
           >
-            <Search size={19} />
+            <Search size={3.8} />
           </button>
 
           {/* Settings */}
@@ -1912,12 +1912,12 @@ export default function YouTubeTV() {
               )
             }
           >
-            <Settings size={18} />
+            <Settings size={3.6} />
           </button>
 
           {/* User Profile */}
           <button type="button" aria-label="Account">
-            <UserCircle size={21} />
+            <UserCircle size={4.2} />
           </button>
         </div>
       </header>
@@ -1925,7 +1925,7 @@ export default function YouTubeTV() {
       {/* Search Bar Popover */}
       {searchOpen && (
         <form className="yt-tv-search" onSubmit={handleSearchSubmit}>
-          <Search size={17} />
+          <Search size={3.4} />
           <input
             autoFocus
             value={searchQuery}
@@ -1946,7 +1946,7 @@ export default function YouTubeTV() {
                 cursor: "pointer"
               }}
             >
-              <X size={16} />
+              <X size={3.2} />
             </button>
           )}
         </form>
@@ -1962,10 +1962,10 @@ export default function YouTubeTV() {
               type="button"
               onClick={() => handleFormatSelect(label, id)}
             >
-              {label === "Live Now" && <Radio size={14} color="#ff3b47" />}
-              {label === "Shorts" && <YouTubeShortsIcon size={16} />}
-              {label === "Gaming" && <ListVideo size={14} />}
-              {label === "Music" && <Music2 size={14} />}
+              {label === "Live Now" && <Radio size={2.8} color="#ff3b47" />}
+              {label === "Shorts" && <YouTubeShortsIcon size={3.2} />}
+              {label === "Gaming" && <ListVideo size={2.8} />}
+              {label === "Music" && <Music2 size={2.8} />}
               {label}
             </button>
           ))}
@@ -1990,7 +1990,7 @@ export default function YouTubeTV() {
               onClick={() => setBannerIndex((prev) => (prev > 0 ? prev - 1 : bannerVideos.length - 1))}
               aria-label="Previous slide"
             >
-              <ChevronLeft size={22} />
+              <ChevronLeft size={4.4} />
             </button>
             <button
               type="button"
@@ -1998,12 +1998,12 @@ export default function YouTubeTV() {
               onClick={() => setBannerIndex((prev) => (prev + 1) % bannerVideos.length)}
               aria-label="Next slide"
             >
-              <ChevronRight size={22} />
+              <ChevronRight size={4.4} />
             </button>
 
             <div className="yt-tv-hero-copy">
               <span className="yt-tv-kicker">
-                <span style={{ color: "#ff1f2d", fontWeight: 700, marginRight: 6 }}>● AI CURATED ·</span>
+                <span style={{ color: "#ff1f2d", fontWeight: 700, marginRight: 1.2 }}>● AI CURATED ·</span>
                 {currentBannerVideo.channelTitle} · {currentBannerVideo.views}
               </span>
               <h1>{currentBannerVideo.title}</h1>
@@ -2016,7 +2016,7 @@ export default function YouTubeTV() {
                   type="button"
                   onClick={() => playVideo(currentBannerVideo, bannerVideos)}
                 >
-                  <Play size={16} fill="currentColor" /> Watch Now
+                  <Play size={3.2} fill="currentColor" /> Watch Now
                 </button>
                 <button
                   className="yt-tv-add"
@@ -2063,8 +2063,8 @@ export default function YouTubeTV() {
           return (
             <section className="yt-tv-section">
               <div className="yt-tv-section-head">
-                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                  <History size={18} />
+                <div style={{ display: "flex", alignItems: "center", gap: "1.6px" }}>
+                  <History size={3.6} />
                   <h2>Continue Watching</h2>
                 </div>
               </div>
@@ -2101,7 +2101,7 @@ export default function YouTubeTV() {
                         style={{ backgroundImage: `url("${record.thumbnail}")` }}
                       >
                         <span className="yt-tv-thumb-play">
-                          <Play size={16} fill="currentColor" />
+                          <Play size={3.2} fill="currentColor" />
                         </span>
                         {record.isLive ? (
                           <span className="yt-tv-live-badge">
@@ -2177,7 +2177,7 @@ export default function YouTubeTV() {
                     style={{ backgroundImage: `url("${video.thumbnail}")` }}
                   >
                     <span className="yt-tv-thumb-play">
-                      <Play size={16} fill="currentColor" />
+                      <Play size={3.2} fill="currentColor" />
                     </span>
                     {/* Duration badge or Live badge on every single thumbnail */}
                     {video.isLive ? (
@@ -2247,7 +2247,7 @@ export default function YouTubeTV() {
           return (
             <section className="yt-tv-section">
               <div className="yt-tv-section-head">
-                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "2px" }}>
                   <span className="yt-tv-live-badge" style={{ position: "static" }}>
                     <span className="yt-tv-live-dot" /> LIVE
                   </span>
@@ -2271,7 +2271,7 @@ export default function YouTubeTV() {
                       style={{ backgroundImage: `url("${video.thumbnail}")` }}
                     >
                       <span className="yt-tv-thumb-play">
-                        <Play size={16} fill="currentColor" />
+                        <Play size={3.2} fill="currentColor" />
                       </span>
                       <span className="yt-tv-live-badge">
                         <span className="yt-tv-live-dot" /> LIVE
@@ -2280,13 +2280,13 @@ export default function YouTubeTV() {
                         <span
                           style={{
                             position: "absolute",
-                            top: "8px",
-                            left: "8px",
+                            top: "1.6px",
+                            left: "1.6px",
                             background: "rgba(0,0,0,0.75)",
                             border: "1px solid rgba(255,255,255,0.25)",
-                            borderRadius: "4px",
-                            padding: "2px 6px",
-                            fontSize: "10px",
+                            borderRadius: "0.8px",
+                            padding: "2px 1.2px",
+                            fontSize: "2px",
                             fontWeight: 700,
                             color: "#fff",
                             zIndex: 3
@@ -2324,7 +2324,7 @@ export default function YouTubeTV() {
               </div>
               <div
                 ref={loadMoreLiveTriggerRef}
-                style={{ padding: "24px", textAlign: "center", color: "#9aa0a6", fontSize: "14px" }}
+                style={{ padding: "4.8px", textAlign: "center", color: "#a8a8a8", fontSize: "2.8px" }}
               >
                 {isLoadingMoreLive
                   ? "Loading +20 more live broadcasts…"
@@ -2343,7 +2343,7 @@ export default function YouTubeTV() {
         {activeNav === "Home" && activeFormat === "All" && liveNewsVideos.length > 0 && (
           <section className="yt-tv-section">
             <div className="yt-tv-section-head">
-              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "1.6px" }}>
                 <span className="yt-tv-live-badge" style={{ position: "static" }}>
                   <span className="yt-tv-live-dot" /> LIVE
                 </span>
@@ -2366,7 +2366,7 @@ export default function YouTubeTV() {
                     style={{ backgroundImage: `url("${video.thumbnail}")` }}
                   >
                     <span className="yt-tv-thumb-play">
-                      <Play size={16} fill="currentColor" />
+                      <Play size={3.2} fill="currentColor" />
                     </span>
                     <span className="yt-tv-live-badge">
                       <span className="yt-tv-live-dot" /> LIVE
@@ -2409,7 +2409,7 @@ export default function YouTubeTV() {
         {activeNav === "Shorts" && (
           <div className="yt-tv-shorts-fullscreen-page" onWheel={handleShortsWheel} onTouchStart={handleShortsTouchStart} onTouchEnd={handleShortsTouchEnd}>
             <div className="yt-tv-shorts-scroll-hint">
-              <ChevronUp size={12} /> Scroll or use arrow keys for next short <ChevronDown size={12} />
+              <ChevronUp size={2.4} /> Scroll or use arrow keys for next short <ChevronDown size={2.4} />
             </div>
 
             {shortsCache.length > 0 && shortsCache[activeShortIdx] ? (
@@ -2450,7 +2450,7 @@ export default function YouTubeTV() {
                     title="Like Short"
                   >
                     <Heart
-                      size={22}
+                      size={4.4}
                       color="#ff1f2d"
                       fill={likedVideos.some((v) => v.id === shortsCache[activeShortIdx]?.id) ? "#ff1f2d" : "none"}
                     />
@@ -2465,7 +2465,7 @@ export default function YouTubeTV() {
                     title="Previous Short"
                     style={{ opacity: activeShortIdx === 0 ? 0.35 : 1 }}
                   >
-                    <ChevronUp size={24} />
+                    <ChevronUp size={4.8} />
                     <span className="yt-tv-shorts-action-label">Up</span>
                   </button>
 
@@ -2476,7 +2476,7 @@ export default function YouTubeTV() {
                     disabled={isFetchingUpcomingShorts}
                     title="Next Short"
                   >
-                    <ChevronDown size={24} />
+                    <ChevronDown size={4.8} />
                     <span className="yt-tv-shorts-action-label">Down</span>
                   </button>
 
@@ -2486,14 +2486,14 @@ export default function YouTubeTV() {
                     onClick={() => setActiveNav("Home")}
                     title="Exit Shorts"
                   >
-                    <X size={20} />
+                    <X size={4} />
                     <span className="yt-tv-shorts-action-label">Exit</span>
                   </button>
                 </div>
               </div>
             ) : (
-              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "12px", color: "rgba(255,255,255,0.7)" }}>
-                <Loader2 className="animate-spin" size={32} color="#ff1f2d" />
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "2.4px", color: "rgba(255,255,255,0.7)" }}>
+                <Loader2 className="animate-spin" size={6.4} color="#ff1f2d" />
                 <span>Loading AI Shorts Reel...</span>
               </div>
             )}
@@ -2519,7 +2519,7 @@ export default function YouTubeTV() {
               </button>
             </div>
             {watchRecords.length === 0 ? (
-              <p style={{ color: "rgba(255,255,255,0.45)", padding: "30px 0" }}>
+              <p style={{ color: "rgba(255,255,255,0.45)", padding: "6px 0" }}>
                 No watch history yet. Start watching videos and your watch time will automatically train the recommendation algorithm!
               </p>
             ) : (
@@ -2555,7 +2555,7 @@ export default function YouTubeTV() {
                         style={{ backgroundImage: `url("${record.thumbnail}")` }}
                       >
                         <span className="yt-tv-thumb-play">
-                          <Play size={16} fill="currentColor" />
+                          <Play size={3.2} fill="currentColor" />
                         </span>
                         {/* Duration or Live Badge on every thumbnail */}
                         {record.isLive ? (
@@ -2615,7 +2615,7 @@ export default function YouTubeTV() {
               <h2>Liked Videos ({likedVideos.length})</h2>
             </div>
             {likedVideos.length === 0 ? (
-              <p style={{ color: "rgba(255,255,255,0.45)", padding: "30px 0" }}>
+              <p style={{ color: "rgba(255,255,255,0.45)", padding: "6px 0" }}>
                 No liked videos yet. You can click the Heart or Like button in any video.
               </p>
             ) : (
@@ -2632,7 +2632,7 @@ export default function YouTubeTV() {
                       style={{ backgroundImage: `url("${video.thumbnail}")` }}
                     >
                       <span className="yt-tv-thumb-play">
-                        <Play size={16} fill="currentColor" />
+                        <Play size={3.2} fill="currentColor" />
                       </span>
                       {/* Duration or Live Badge on every thumbnail */}
                       {video.isLive ? (
@@ -2715,9 +2715,9 @@ export default function YouTubeTV() {
               // Honest empty state: never render a silently blank section again
               if (chunks.length === 0 && homeFeed.length === 0) {
                 return (
-                  <div style={{ padding: "48px 24px", textAlign: "center", color: "#9aa0a6" }}>
+                  <div style={{ padding: "9.6px 4.8px", textAlign: "center", color: "#a8a8a8" }}>
                     <h3>{isRefreshing ? "Loading live videos…" : "No videos right now"}</h3>
-                    <p style={{ marginTop: "8px", fontSize: "14px", lineHeight: 1.6 }}>
+                    <p style={{ marginTop: "1.6px", fontSize: "2.8px", lineHeight: 1.6 }}>
                       {feedError ||
                         "Fetching the latest from YouTube. If this persists, the search quota is exhausted — trending loads automatically."}
                     </p>
@@ -2726,7 +2726,7 @@ export default function YouTubeTV() {
               }
 
               return (
-                <div style={{ display: "flex", flexDirection: "column", gap: "28px" }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: "5.6px" }}>
                   {chunks.map((chunk, chunkIdx) => {
                     const shortsSliceStart = (chunkIdx * 5) % Math.max(1, availableShorts.length);
                     const panelShorts = availableShorts.slice(shortsSliceStart, shortsSliceStart + 5);
@@ -2752,7 +2752,7 @@ export default function YouTubeTV() {
                                   style={{ backgroundImage: `url("${video.thumbnail}")` }}
                                 >
                                   <span className="yt-tv-thumb-play">
-                                    <Play size={16} fill="currentColor" />
+                                    <Play size={3.2} fill="currentColor" />
                                   </span>
                                   {/* Duration Badge with bold red background for <60s */}
                                   {video.isLive ? (
@@ -2812,7 +2812,7 @@ export default function YouTubeTV() {
                           <div className="yt-tv-shorts-panel">
                             <div className="yt-tv-shorts-panel-head">
                               <h2>
-                                <YouTubeShortsIcon size={22} />
+                                <YouTubeShortsIcon size={4.4} />
                                 <span>Shorts</span>
                               </h2>
                               <button
@@ -2822,7 +2822,7 @@ export default function YouTubeTV() {
                                   background: "transparent",
                                   border: "none",
                                   color: "rgba(255,255,255,0.7)",
-                                  fontSize: "12px",
+                                  fontSize: "2.4px",
                                   cursor: "pointer"
                                 }}
                               >
@@ -2847,11 +2847,11 @@ export default function YouTubeTV() {
                                     style={{ backgroundImage: `url("${short.thumbnail}")` }}
                                   >
                                     <div className="yt-tv-portrait-thumb-play">
-                                      <Play size={15} fill="currentColor" />
+                                      <Play size={3} fill="currentColor" />
                                     </div>
                                     <span
                                       className="yt-tv-duration-badge is-short-duration-red"
-                                      style={{ bottom: "8px", right: "8px" }}
+                                      style={{ bottom: "1.6px", right: "1.6px" }}
                                     >
                                       {short.duration || "Short"}
                                     </span>
@@ -2880,9 +2880,9 @@ export default function YouTubeTV() {
               disabled={isLoadingMore}
             >
               {isLoadingMore ? (
-                <Loader2 className="animate-spin" size={16} />
+                <Loader2 className="animate-spin" size={3.2} />
               ) : (
-                <Play size={15} />
+                <Play size={3} />
               )}
               <span>{isLoadingMore ? "Loading Live Videos..." : "Load 20 More Videos"}</span>
             </button>
@@ -2908,39 +2908,39 @@ export default function YouTubeTV() {
               <div className="yt-tv-miniplayer-hud">
                 <div
                   style={{
-                    maxWidth: "200px",
+                    maxWidth: "40px",
                     overflow: "hidden",
                     textOverflow: "ellipsis",
                     whiteSpace: "nowrap"
                   }}
                 >
-                  <span style={{ fontSize: "11px", fontWeight: 600, color: "#fff" }}>
+                  <span style={{ fontSize: "2.2px", fontWeight: 600, color: "#fff" }}>
                     {playingVideo.title}
                   </span>
                 </div>
-                <div style={{ display: "flex", gap: "6px" }}>
+                <div style={{ display: "flex", gap: "1.2px" }}>
                   <button
                     type="button"
                     className="yt-tv-ctrl-btn"
-                    style={{ padding: "4px 8px" }}
+                    style={{ padding: "0.8px 1.6px" }}
                     onClick={handlePlayPause}
                     title="Play/Pause"
                   >
-                    {isPlaying ? <Pause size={13} /> : <Play size={13} />}
+                    {isPlaying ? <Pause size={2.6} /> : <Play size={2.6} />}
                   </button>
                   <button
                     type="button"
                     className="yt-tv-ctrl-btn"
-                    style={{ padding: "4px 8px" }}
+                    style={{ padding: "0.8px 1.6px" }}
                     onClick={() => setIsMiniplayer(false)}
                     title="Expand Player"
                   >
-                    <Maximize2 size={13} />
+                    <Maximize2 size={2.6} />
                   </button>
                   <button
                     type="button"
                     className="yt-tv-ctrl-btn"
-                    style={{ padding: "4px 8px" }}
+                    style={{ padding: "0.8px 1.6px" }}
                     onClick={() => {
                       if (currentSessionWatchSec > 0) syncWatchRecord(playingVideo, currentSessionWatchSec);
                       setPlayingVideo(null);
@@ -2948,7 +2948,7 @@ export default function YouTubeTV() {
                     }}
                     title="Close"
                   >
-                    <X size={13} />
+                    <X size={2.6} />
                   </button>
                 </div>
               </div>
@@ -2981,15 +2981,15 @@ export default function YouTubeTV() {
                   onClick={() => setShowControls(true)}
                   style={{
                     position: "fixed",
-                    top: "18px",
-                    right: "24px",
+                    top: "3.6px",
+                    right: "4.8px",
                     zIndex: 10000,
                     background: "rgba(10,10,10,0.85)",
                     backdropFilter: "blur(10px)"
                   }}
                   title="Show Controls (H)"
                 >
-                  <Eye size={15} /> Show Controls
+                  <Eye size={3} /> Show Controls
                 </button>
               )}
 
@@ -2999,7 +2999,7 @@ export default function YouTubeTV() {
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "space-between",
-                  padding: "18px 32px",
+                  padding: "3.6px 6.4px",
                   background: "linear-gradient(180deg, rgba(0,0,0,0.92) 0%, transparent 100%)",
                   position: "absolute",
                   top: 0,
@@ -3012,15 +3012,15 @@ export default function YouTubeTV() {
                 }}
               >
                 <div>
-                  <h2 style={{ fontSize: "18px", fontWeight: 600, color: "#fff", margin: 0 }}>
+                  <h2 style={{ fontSize: "3.6px", fontWeight: 600, color: "#fff", margin: 0 }}>
                     {playingVideo.isLive && (
-                      <span className="yt-tv-live-badge" style={{ position: "static", marginRight: 8, verticalAlign: "middle" }}>
+                      <span className="yt-tv-live-badge" style={{ position: "static", marginRight: 1.6, verticalAlign: "middle" }}>
                         <span className="yt-tv-live-dot" /> LIVE
                       </span>
                     )}
                     {playingVideo.title}
                   </h2>
-                  <span style={{ fontSize: "12px", color: "rgba(255,255,255,0.65)" }}>
+                  <span style={{ fontSize: "2.4px", color: "rgba(255,255,255,0.65)" }}>
                     {playingVideo.channelTitle} · Track {playingIndex + 1} of{" "}
                     {currentPlaylist.length || 1}
                   </span>
@@ -3037,7 +3037,7 @@ export default function YouTubeTV() {
                     }}
                     title="Hide Controls (H)"
                   >
-                    <EyeOff size={14} /> Hide Controls
+                    <EyeOff size={2.8} /> Hide Controls
                   </button>
 
                   {/* Like Button */}
@@ -3056,7 +3056,7 @@ export default function YouTubeTV() {
                     }}
                   >
                     <Heart
-                      size={14}
+                      size={2.8}
                       color="#ff3b47"
                       fill={likedVideos.some((v) => v.id === playingVideo.id) ? "#ff3b47" : "none"}
                     />
@@ -3087,7 +3087,7 @@ export default function YouTubeTV() {
                     }}
                     title="Miniplayer (M)"
                   >
-                    <Minimize2 size={15} /> Miniplayer
+                    <Minimize2 size={3} /> Miniplayer
                   </button>
 
                   {/* External handoff: open the same video in the native YouTube app */}
@@ -3097,7 +3097,7 @@ export default function YouTubeTV() {
                     onClick={() => openInYouTubeApp(playingVideo.id)}
                     title="Open in the YouTube TV app"
                   >
-                    <Play size={15} fill="currentColor" /> Open in YouTube
+                    <Play size={3} fill="currentColor" /> Open in YouTube
                   </button>
 
                   <button
@@ -3108,7 +3108,7 @@ export default function YouTubeTV() {
                       setPlayingVideo(null);
                     }}
                   >
-                    <X size={15} /> Close (Esc)
+                    <X size={3} /> Close (Esc)
                   </button>
                 </div>
               </div>
@@ -3142,7 +3142,7 @@ export default function YouTubeTV() {
                   onClick={playPrevVideo}
                   title="Previous Video (P)"
                 >
-                  <SkipBack size={15} />
+                  <SkipBack size={3} />
                 </button>
 
                 {/* -10s Seek */}
@@ -3152,7 +3152,7 @@ export default function YouTubeTV() {
                   onClick={() => handleSeek(-10)}
                   title="Seek -10s"
                 >
-                  <RotateCcw size={14} /> -10s
+                  <RotateCcw size={2.8} /> -10s
                 </button>
 
                 {/* Play / Pause */}
@@ -3162,14 +3162,14 @@ export default function YouTubeTV() {
                   onClick={handlePlayPause}
                   title="Play / Pause (Space)"
                   style={{
-                    width: "38px",
-                    height: "38px",
+                    width: "7.6px",
+                    height: "7.6px",
                     borderRadius: "50%",
                     justifyContent: "center",
                     padding: 0
                   }}
                 >
-                  {isPlaying ? <Pause size={17} /> : <Play size={17} />}
+                  {isPlaying ? <Pause size={3.4} /> : <Play size={3.4} />}
                 </button>
 
                 {/* +10s Seek */}
@@ -3179,7 +3179,7 @@ export default function YouTubeTV() {
                   onClick={() => handleSeek(10)}
                   title="Seek +10s"
                 >
-                  +10s <RotateCw size={14} />
+                  +10s <RotateCw size={2.8} />
                 </button>
 
                 {/* Skip Next */}
@@ -3189,11 +3189,11 @@ export default function YouTubeTV() {
                   onClick={playNextVideo}
                   title="Next Video (N)"
                 >
-                  <SkipForward size={15} />
+                  <SkipForward size={3} />
                 </button>
 
                 {/* Separator */}
-                <div style={{ width: "1px", height: "18px", background: "rgba(255,255,255,0.2)", margin: "0 4px" }} />
+                <div style={{ width: "1px", height: "3.6px", background: "rgba(255,255,255,0.2)", margin: "0 4px" }} />
 
                 {/* CC (Closed Captions) Button */}
                 <button
@@ -3207,7 +3207,7 @@ export default function YouTubeTV() {
                     color: "#fff"
                   }}
                 >
-                  <Subtitles size={14} />
+                  <Subtitles size={2.8} />
                   <span>CC: {ccEnabled ? "ON" : "OFF"}</span>
                 </button>
 
@@ -3225,13 +3225,13 @@ export default function YouTubeTV() {
                       background: speedMenuOpen ? "rgba(255,255,255,0.3)" : "rgba(255,255,255,0.15)"
                     }}
                   >
-                    <Gauge size={14} />
+                    <Gauge size={2.8} />
                     <span>{playbackSpeed === 1 ? "1x Speed" : `${playbackSpeed}x Speed`}</span>
                   </button>
 
                   {speedMenuOpen && (
                     <div className="yt-tv-popover-menu">
-                      <div style={{ padding: "4px 8px 6px", fontSize: "10px", color: "rgba(255,255,255,0.5)", borderBottom: "1px solid rgba(255,255,255,0.1)", textTransform: "uppercase" }}>
+                      <div style={{ padding: "4px 1.6px 1.2px", fontSize: "2px", color: "rgba(255,255,255,0.5)", borderBottom: "1px solid rgba(255,255,255,0.1)", textTransform: "uppercase" }}>
                         Playback Speed
                       </div>
                       {[0.5, 0.75, 1, 1.25, 1.5, 2].map((spd) => (
@@ -3242,7 +3242,7 @@ export default function YouTubeTV() {
                           onClick={() => handleSpeedSelect(spd)}
                         >
                           <span>{spd === 1 ? "1.0x (Normal)" : `${spd}x`}</span>
-                          {playbackSpeed === spd && <Check size={13} />}
+                          {playbackSpeed === spd && <Check size={2.6} />}
                         </button>
                       ))}
                     </div>
@@ -3263,7 +3263,7 @@ export default function YouTubeTV() {
                       background: qualityMenuOpen ? "rgba(255,255,255,0.3)" : "rgba(255,255,255,0.15)"
                     }}
                   >
-                    <Sliders size={14} />
+                    <Sliders size={2.8} />
                     <span style={{ textTransform: "capitalize" }}>
                       {playbackQuality === "auto" ? "Quality: Auto" : `${playbackQuality.replace("hd", "")}p`}
                     </span>
@@ -3271,7 +3271,7 @@ export default function YouTubeTV() {
 
                   {qualityMenuOpen && (
                     <div className="yt-tv-popover-menu">
-                      <div style={{ padding: "4px 8px 6px", fontSize: "10px", color: "rgba(255,255,255,0.5)", borderBottom: "1px solid rgba(255,255,255,0.1)", textTransform: "uppercase" }}>
+                      <div style={{ padding: "4px 1.6px 1.2px", fontSize: "2px", color: "rgba(255,255,255,0.5)", borderBottom: "1px solid rgba(255,255,255,0.1)", textTransform: "uppercase" }}>
                         Video Quality
                       </div>
                       {[
@@ -3288,7 +3288,7 @@ export default function YouTubeTV() {
                           onClick={() => handleQualitySelect(q.id, q.label)}
                         >
                           <span>{q.label}</span>
-                          {playbackQuality === q.id && <Check size={13} />}
+                          {playbackQuality === q.id && <Check size={2.6} />}
                         </button>
                       ))}
                     </div>
@@ -3312,7 +3312,7 @@ export default function YouTubeTV() {
                   }}
                 >
                   <Heart
-                    size={14}
+                    size={2.8}
                     color="#ff3b47"
                     fill={likedVideos.some((v) => v.id === playingVideo.id) ? "#ff3b47" : "none"}
                   />

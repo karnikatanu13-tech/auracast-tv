@@ -1,0 +1,227 @@
+/* Android TV sign-in experience */
+.tv-page { position: relative; display: flex; flex-direction: column; min-height: 100svh; overflow: hidden; color: #fff; background: #141414; font-family: var(--font); isolation: isolate; }
+
+.tv-wallpaper { position: absolute; inset: -2%; z-index: -3; background-position: center; background-size: cover; filter: saturate(.82) contrast(1.05); }
+
+.tv-vignette { position: absolute; inset: 0; z-index: -2; background: radial-gradient(circle at 52% 45%, transparent 4%, rgba(8,8,8,.12) 30%, rgba(6,6,6,.84) 100%), linear-gradient(90deg, rgba(8,8,8,.74) 0%, rgba(8,8,8,.43) 44%, rgba(8,8,8,.42) 100%); pointer-events: none; }
+
+.tv-page::after { content: ""; position: absolute; inset: 0; z-index: -1; opacity: .08; pointer-events: none; background-image: linear-gradient(rgba(255,255,255,.1) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.1) 1px, transparent 1px); background-size: 90px 90px; mask-image: linear-gradient(transparent, #000 25%, #000 75%, transparent); }
+
+.tv-header, .tv-footer { display: flex; align-items: center; justify-content: space-between; width: min(100% - 21.6px, 344px); margin: 0 auto; }
+
+.tv-header { padding-top: 8.4px; }
+
+.tv-brand { display: flex; align-items: center; gap: 2.4px; font-size: 4px; font-weight: 650; letter-spacing: -.065em; }
+
+.tv-brand-orb { display: grid; width: 6.8px; height: 6.8px; place-items: center; border: 1px solid rgba(255,255,255,.38); border-radius: 50%; color: #fff; background: rgba(255,255,255,.09); box-shadow: 0 0 6px rgba(255,255,255,.26); }
+
+.tv-status { display: flex; align-items: center; gap: 1.8px; color: rgba(255,255,255,.65); font-size: 2.2px; letter-spacing: .09em; text-transform: uppercase; }
+
+.tv-status-dot { width: 1.2px; height: 1.2px; border-radius: 50%; background: #fff; box-shadow: 0 0 3px rgba(255,255,255,.9); }
+
+.tv-content { display: flex; align-items: center; justify-content: space-between; width: min(100% - 21.6px, 344px); flex: 1; gap: 10px; margin: 0 auto; padding: 10px 0; }
+
+.tv-copy { width: min(52%, 144px); padding-left: 5%; }
+
+.tv-eyebrow { display: inline-flex; align-items: center; gap: 2.4px; color: #fff; font-size: 2.4px; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; }
+
+.tv-eyebrow::before { content: ""; display: block; width: 6px; height: 0.2px; background: #fff; }
+
+.tv-copy h1 { max-width: 148px; margin: 5.4px 0 5.2px; color: #fff; font-size: clamp(0.8rem, 1.4vw, 1.8rem); font-weight: 430; letter-spacing: -.095em; line-height: .84; text-shadow: 0 1.6px 8px rgba(0,0,0,.24); }
+
+.tv-copy h1 strong { color: #fff; font-weight: 430; }
+
+.tv-copy p { max-width: 90px; margin: 0; color: rgba(255,255,255,.7); font-size: clamp(2.8px, 0.2vw, 3.6px); line-height: 1.5; }
+
+.tv-device { display: flex; align-items: center; gap: 2px; margin-top: 8.8px; color: rgba(255,255,255,.92); font-size: 2.4px; }
+
+.tv-device svg { color: #fff; }
+
+.tv-device-separator { color: rgba(255,255,255,.35); }
+
+.tv-signin-card { width: min(100%, 73px); margin-right: 7%; padding: 6px; border: 1px solid rgba(255,255,255,.22); border-radius: 3.2px; background: rgba(15,15,15,.65); box-shadow: 0 4.4px 16px rgba(0,0,0,.26), inset 0 0.2px 0 rgba(255,255,255,.12); backdrop-filter: blur(20px); }
+
+.tv-card-top { display: flex; align-items: center; justify-content: space-between; color: rgba(255,255,255,.9); }
+
+.tv-card-label { font-size: 2.8px; font-weight: 600; }
+
+.tv-card-top svg { color: #fff; }
+
+.tv-qr { display: grid; grid-template-columns: repeat(11, 1fr); gap: 0.6px; width: 39.2px; height: 39.2px; margin: 5.6px auto 3.6px; padding: 2.4px; border-radius: 1.8px; background: #fff; box-shadow: 0 0 7px rgba(255,255,255,.19); }
+
+.tv-qr span { border-radius: 0.2px; background: transparent; }
+
+.tv-qr span.is-filled { background: #111; }
+
+.tv-scan-label { color: rgba(255,255,255,.64); font-size: 2.2px; text-align: center; }
+
+.tv-divider { display: flex; align-items: center; gap: 2px; margin: 4.2px 0 2.6px; color: rgba(255,255,255,.38); font-size: 2px; text-transform: uppercase; }
+
+.tv-divider span { height: 0.2px; flex: 1; background: rgba(255,255,255,.16); }
+
+.tv-code { display: flex; align-items: center; gap: 2.6px; width: 100%; padding: 2.6px 0 2.2px; border: 0; border-bottom: 1px solid rgba(255,255,255,.17); color: #fff; background: transparent; text-align: left; cursor: pointer; }
+
+.tv-code:focus-visible { outline: 2px solid #fff; outline-offset: 6px; }
+
+.tv-code-label { margin-right: auto; color: rgba(255,255,255,.47); font-size: 2px; }
+
+.tv-code strong { color: #fff; font-size: 2.8px; font-weight: 600; letter-spacing: .15em; }
+
+.tv-code svg { color: #fff; }
+
+.tv-code-help { margin: 3px 0 0; color: rgba(255,255,255,.42); font-size: 2px; line-height: 1.5; text-align: center; }
+
+.tv-code-help b { color: rgba(255,255,255,.72); font-weight: 500; }
+
+.tv-footer { padding-bottom: 6.8px; color: rgba(255,255,255,.5); font-size: 2px; letter-spacing: .05em; }
+
+.tv-footer b { display: inline-grid; min-width: 4.6px; min-height: 3.6px; margin: 0 0.8px; place-items: center; border: 1px solid rgba(255,255,255,.35); border-radius: 0.8px; color: #fff; font-size: 1.8px; }
+
+.tv-footer-page { display: flex; align-items: center; gap: 2px; color: rgba(255,255,255,.36); }
+
+.tv-footer-page i { display: block; width: 12px; height: 0.2px; background: rgba(255,255,255,.25); }
+
+.tv-footer a { display: inline-flex; align-items: center; gap: 1.4px; color: rgba(255,255,255,.58); text-decoration: none; transition: color .18s ease; }
+
+.tv-footer a:hover { color: #fff; }
+
+@keyframes tv-wallpaper-in { from { opacity: .65; transform: scale(1.04); } to { opacity: 1; transform: scale(1); } }
+
+@media (max-width: 850px) {
+  .tv-header, .tv-footer, .tv-content { width: calc(100% - 8.4px); }
+  .tv-header { padding-top: 4.8px; }
+  .tv-content { flex-direction: column; align-items: flex-start; justify-content: center; gap: 7.6px; padding: 8.8px 0; }
+  .tv-copy { width: 100%; padding-left: 0; }
+  .tv-copy h1 { margin: 4px 0 3.6px; font-size: clamp(0.8rem, 2.8vw, 1.2rem); }
+  .tv-copy p { max-width: 78px; }
+  .tv-device { margin-top: 4.4px; }
+  .tv-signin-card { width: min(100%, 76px); margin: 0; padding: 4.8px; align-self: center; }
+  .tv-footer { padding-bottom: 4px; }
+  .tv-footer-page { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) { .tv-wallpaper { animation: none; } }
+
+/* Bright ambient TV screensaver polish */
+.tv-wallpaper { animation: tv-wallpaper-fade 1200ms var(--ease) both; filter: saturate(.95) contrast(1.02) brightness(1.16); }
+
+.tv-clock { display: flex; align-items: baseline; gap: 3.2px; margin: 6px 0 -1.2px; color: rgba(255,255,255,.78); }
+
+.tv-clock strong { color: #fff; font-size: clamp(0.4rem, 0.6vw, 0.7rem); font-weight: 430; letter-spacing: -.07em; line-height: 1; text-shadow: 0 0.6px 4.4px rgba(0,0,0,.25); }
+
+.tv-clock span { color: rgba(255,255,255,.66); font-size: 2.4px; letter-spacing: .04em; }
+
+.tv-side-column { display: flex; flex-direction: column; align-items: stretch; gap: 2.8px; width: min(100%, 73px); margin-right: 7%; }
+
+.tv-side-column .tv-signin-card { width: 100%; margin-right: 0; }
+
+.tv-weather { display: flex; align-items: center; gap: 2.4px; align-self: flex-end; min-width: 41px; padding: 2.4px 3px; border: 1px solid rgba(255,255,255,.23); border-radius: 2.4px; color: rgba(255,255,255,.92); background: rgba(255,255,255,.11); box-shadow: 0 2px 5.6px rgba(0,0,0,.12); backdrop-filter: blur(12px); }
+
+.tv-weather > svg { color: #fff; }
+
+.tv-weather div { display: flex; flex-direction: column; gap: 0.4px; }
+
+.tv-weather strong { font-size: 3.4px; font-weight: 600; }
+
+.tv-weather span { color: rgba(255,255,255,.68); font-size: 2px; }
+
+.tv-weather small { margin-left: auto; color: rgba(255,255,255,.57); font-size: 2px; white-space: nowrap; }
+
+@keyframes tv-wallpaper-fade { from { opacity: 0; transform: scale(1.035); } to { opacity: 1; transform: scale(1); } }
+
+@keyframes tv-content-rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+
+@keyframes tv-card-glow { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
+
+@media (max-width: 850px) {
+  .tv-side-column { width: min(100%, 380px); margin-right: 0; align-self: center; }
+  .tv-weather { align-self: flex-start; }
+  .tv-clock { margin-top: 20px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tv-wallpaper, .tv-content, .tv-signin-card { animation: none; }
+}
+
+.ambient-page {
+  background: #000000;
+  cursor: pointer;
+  user-select: none;
+  transform: translate3d(0, 0, 0);
+  transition: transform 700ms cubic-bezier(0.16, 1, 0.3, 1), opacity 700ms ease;
+  will-change: transform, opacity;
+}
+
+.ambient-page.page-swiping-up {
+  transform: translate3d(0, -100%, 0) !important;
+  opacity: 0.95 !important;
+  pointer-events: none !important;
+}
+
+.ambient-page .tv-wallpaper {
+  position: absolute;
+  inset: -2%;
+  background-position: center;
+  background-size: cover;
+  filter: saturate(1.05) contrast(1.02) brightness(1.12);
+  transition: opacity 1600ms cubic-bezier(0.4, 0, 0.2, 1);
+  will-change: opacity;
+  animation: none !important;
+  pointer-events: none;
+}
+
+.ambient-page .tv-wallpaper.is-active {
+  opacity: 1;
+  z-index: -2;
+}
+
+.ambient-page .tv-wallpaper.is-inactive {
+  opacity: 0;
+  z-index: -3;
+}
+
+.ambient-page .tv-vignette { background: linear-gradient(90deg, rgba(8,8,8,.06) 0%, rgba(8,8,8,.02) 48%, rgba(8,8,8,.34) 100%), linear-gradient(0deg, rgba(8,8,8,.55) 0%, rgba(8,8,8,.02) 38%, rgba(8,8,8,.06) 100%); z-index: -1; }
+
+.ambient-page .tv-header { position: relative; z-index: 2; }
+
+.ambient-info { position: absolute; right: min(7vw, 115px); bottom: min(7vw, 90px); z-index: 2; display: flex; flex-direction: column; align-items: flex-end; color: #fff; text-align: right; text-shadow: 0 2px 22px rgba(0,0,0,.35); animation: ambient-info-in 900ms var(--ease) both; }
+
+.ambient-weather { display: flex; align-items: center; gap: 11px; margin-bottom: 10px; }
+
+.ambient-weather > svg { color: #fff; filter: drop-shadow(0 2px 9px rgba(0,0,0,.2)); }
+
+.ambient-weather div { display: flex; align-items: baseline; gap: 9px; }
+
+.ambient-weather strong { font-size: 27px; font-weight: 500; letter-spacing: -.07em; }
+
+.ambient-weather span { color: rgba(255,255,255,.85); font-size: 12px; }
+
+.ambient-place { margin-bottom: 12px; color: rgba(255,255,255,.8); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; }
+
+.ambient-time { font-size: clamp(3.3rem, 6vw, 7rem); font-weight: 380; letter-spacing: -.09em; line-height: .92; }
+
+.ambient-date { margin-top: 8px; color: rgba(255,255,255,.88); font-size: 15px; letter-spacing: .02em; }
+
+.ambient-progress { width: 145px; height: 2px; margin-top: 27px; overflow: hidden; background: rgba(255,255,255,.35); }
+
+.ambient-progress span { display: block; height: 100%; background: #fff; box-shadow: 0 0 9px rgba(255,255,255,.9); transition: width 700ms var(--ease); }
+
+.ambient-tap-hint { margin-top: 10px; color: rgba(255,255,255,0.45); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; display: flex; align-items: center; gap: 6px; }
+
+.ambient-tap-hint svg { opacity: 0.65; }
+
+@keyframes ambient-info-in { from { opacity: 0; transform: translateY(13px); } to { opacity: 1; transform: translateY(0); } }
+
+@media (max-width: 700px) {
+  .ambient-page .tv-header { width: calc(100% - 36px); }
+  .ambient-info { right: 24px; bottom: 34px; }
+  .ambient-time { font-size: clamp(3.1rem, 16vw, 5rem); }
+  .ambient-date { font-size: 12px; }
+  .ambient-place { font-size: 9px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambient-page .tv-wallpaper { transition-duration: 0.01ms !important; }
+  .ambient-info { animation: none; opacity: 1; }
+}
+

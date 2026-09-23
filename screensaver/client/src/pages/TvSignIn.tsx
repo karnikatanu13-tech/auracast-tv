@@ -3,58 +3,58 @@ import { useEffect, useRef, useState } from "react";
 import { navigate } from "../lib/navigate";
 
 const localWallpapers: string[] = [
-  "/downloads/wlpr/140806234934333.jpeg",
-  "/downloads/wlpr/4644405861704843.jpeg",
-  "/downloads/wlpr/49258189670221828.jpeg",
-  "/downloads/wlpr/Blessings%20of%20Shree%20Krishna_.jpeg",
-  "/downloads/wlpr/ChatGPT%20Image%20May%2031%2C%202026%20at%2002_00_54%20PM.png",
-  "/downloads/wlpr/In%20a%20league%20of%20his%20own%E2%80%A6_he%20just%20walked%20away.jpeg",
-  "/downloads/wlpr/This%20is%20my%20pupperoni_.jpeg",
-  "/downloads/wlpr/aravind-sreekumar-nair-PrDG8d9_C_c-unsplash.jpg",
-  "/downloads/wlpr/doug-walters-QQ9MzSs-o1I-unsplash.jpg",
-  "/downloads/wlpr/javier-miranda-NOBHX-kLLvc-unsplash.jpg",
-  "/downloads/wlpr/pexels-anna-lashchenko-2164006561-39371354.jpg",
-  "/downloads/wlpr/pexels-danieljschwarz-34335198.jpg",
-  "/downloads/wlpr/pexels-dibakar-roy-2432543-5673975.jpg",
-  "/downloads/wlpr/pexels-donaldtong94-55787.jpg",
-  "/downloads/wlpr/pexels-duy-h-ng-2163760546-39180684.jpg",
-  "/downloads/wlpr/pexels-eclipse-chasers-716719984-36620445.jpg",
-  "/downloads/wlpr/pexels-filipp-romanovski-297235844-39061302.jpg",
-  "/downloads/wlpr/pexels-friededia-30649280.jpg",
-  "/downloads/wlpr/pexels-givegita-15456701.jpg",
-  "/downloads/wlpr/pexels-hakantahmaz-6015200.jpg",
-  "/downloads/wlpr/pexels-herbert-reinecke-2163996347-39364123.jpg",
-  "/downloads/wlpr/pexels-himeshmehtaa25-3519190.jpg",
-  "/downloads/wlpr/pexels-imagenesclau-39420127.jpg",
-  "/downloads/wlpr/pexels-iriser-1485015.jpg",
-  "/downloads/wlpr/pexels-itsjatindubey-30816806.jpg",
-  "/downloads/wlpr/pexels-javier-del-casar-154790595-38753315.jpg",
-  "/downloads/wlpr/pexels-joshuaworoniecki-9713110.jpg",
-  "/downloads/wlpr/pexels-jplenio-10781049.jpg",
-  "/downloads/wlpr/pexels-jurgen-32247829-7016412.jpg",
-  "/downloads/wlpr/pexels-kienvirak-4826377.jpg",
-  "/downloads/wlpr/pexels-kienvirak-4932836.jpg",
-  "/downloads/wlpr/pexels-kolkatarchobiwala-14097679.jpg",
-  "/downloads/wlpr/pexels-kolkatarchobiwala-27364815.jpg",
-  "/downloads/wlpr/pexels-lauripoldre-39583238.jpg",
-  "/downloads/wlpr/pexels-lorenzo-castellino-61076802-39103165.jpg",
-  "/downloads/wlpr/pexels-mahmutyilmaz-39015378.jpg",
-  "/downloads/wlpr/pexels-martin-magnemyr-2914907-5234041.jpg",
-  "/downloads/wlpr/pexels-muhammad-amdad-hossain-2163573768-39171173.jpg",
-  "/downloads/wlpr/pexels-naitonotu-32581089.jpg",
-  "/downloads/wlpr/pexels-nextvoyage-4061007.jpg",
-  "/downloads/wlpr/pexels-niamul-hossain-2163733621-39180797.jpg",
-  "/downloads/wlpr/pexels-njeromin-38166176.jpg",
-  "/downloads/wlpr/pexels-phinley-sperrer-2163513679-38986913.jpg",
-  "/downloads/wlpr/pexels-ravijha95-12112985.jpg",
-  "/downloads/wlpr/pexels-sonika-agarwal-1264788-29761475.jpg",
-  "/downloads/wlpr/pexels-thomas-k-268383750-15347539.jpg",
-  "/downloads/wlpr/pexels-vincent-riverson-2163806384-39207267.jpg",
-  "/downloads/wlpr/pexels-yizi-zeng-2163769773-39181034.jpg",
-  "/downloads/wlpr/ryan-hutton-Jztmx9yqjBw-unsplash.jpg",
-  "/downloads/wlpr/samuel-scrimshaw-KeUKM5N-e_g-unsplash.jpg",
-  "/downloads/wlpr/shot-by-cerqueira-0o_GEzyargo-unsplash.jpg",
-  "/downloads/wlpr/wolfgang-hasselmann-KhsmX_xEhss-unsplash.jpg"
+  "/wlpr/140806234934333.jpeg",
+  "/wlpr/4644405861704843.jpeg",
+  "/wlpr/49258189670221828.jpeg",
+  "/wlpr/Blessings%20of%20Shree%20Krishna_.jpeg",
+  "/wlpr/ChatGPT%20Image%20May%2031%2C%202026%20at%2002_00_54%20PM.png",
+  "/wlpr/In%20a%20league%20of%20his%20own%E2%80%A6_he%20just%20walked%20away.jpeg",
+  "/wlpr/This%20is%20my%20pupperoni_.jpeg",
+  "/wlpr/aravind-sreekumar-nair-PrDG8d9_C_c-unsplash.jpg",
+  "/wlpr/doug-walters-QQ9MzSs-o1I-unsplash.jpg",
+  "/wlpr/javier-miranda-NOBHX-kLLvc-unsplash.jpg",
+  "/wlpr/pexels-anna-lashchenko-2164006561-39371354.jpg",
+  "/wlpr/pexels-danieljschwarz-34335198.jpg",
+  "/wlpr/pexels-dibakar-roy-2432543-5673975.jpg",
+  "/wlpr/pexels-donaldtong94-55787.jpg",
+  "/wlpr/pexels-duy-h-ng-2163760546-39180684.jpg",
+  "/wlpr/pexels-eclipse-chasers-716719984-36620445.jpg",
+  "/wlpr/pexels-filipp-romanovski-297235844-39061302.jpg",
+  "/wlpr/pexels-friededia-30649280.jpg",
+  "/wlpr/pexels-givegita-15456701.jpg",
+  "/wlpr/pexels-hakantahmaz-6015200.jpg",
+  "/wlpr/pexels-herbert-reinecke-2163996347-39364123.jpg",
+  "/wlpr/pexels-himeshmehtaa25-3519190.jpg",
+  "/wlpr/pexels-imagenesclau-39420127.jpg",
+  "/wlpr/pexels-iriser-1485015.jpg",
+  "/wlpr/pexels-itsjatindubey-30816806.jpg",
+  "/wlpr/pexels-javier-del-casar-154790595-38753315.jpg",
+  "/wlpr/pexels-joshuaworoniecki-9713110.jpg",
+  "/wlpr/pexels-jplenio-10781049.jpg",
+  "/wlpr/pexels-jurgen-32247829-7016412.jpg",
+  "/wlpr/pexels-kienvirak-4826377.jpg",
+  "/wlpr/pexels-kienvirak-4932836.jpg",
+  "/wlpr/pexels-kolkatarchobiwala-14097679.jpg",
+  "/wlpr/pexels-kolkatarchobiwala-27364815.jpg",
+  "/wlpr/pexels-lauripoldre-39583238.jpg",
+  "/wlpr/pexels-lorenzo-castellino-61076802-39103165.jpg",
+  "/wlpr/pexels-mahmutyilmaz-39015378.jpg",
+  "/wlpr/pexels-martin-magnemyr-2914907-5234041.jpg",
+  "/wlpr/pexels-muhammad-amdad-hossain-2163573768-39171173.jpg",
+  "/wlpr/pexels-naitonotu-32581089.jpg",
+  "/wlpr/pexels-nextvoyage-4061007.jpg",
+  "/wlpr/pexels-niamul-hossain-2163733621-39180797.jpg",
+  "/wlpr/pexels-njeromin-38166176.jpg",
+  "/wlpr/pexels-phinley-sperrer-2163513679-38986913.jpg",
+  "/wlpr/pexels-ravijha95-12112985.jpg",
+  "/wlpr/pexels-sonika-agarwal-1264788-29761475.jpg",
+  "/wlpr/pexels-thomas-k-268383750-15347539.jpg",
+  "/wlpr/pexels-vincent-riverson-2163806384-39207267.jpg",
+  "/wlpr/pexels-yizi-zeng-2163769773-39181034.jpg",
+  "/wlpr/ryan-hutton-Jztmx9yqjBw-unsplash.jpg",
+  "/wlpr/samuel-scrimshaw-KeUKM5N-e_g-unsplash.jpg",
+  "/wlpr/shot-by-cerqueira-0o_GEzyargo-unsplash.jpg",
+  "/wlpr/wolfgang-hasselmann-KhsmX_xEhss-unsplash.jpg"
 ];
 
 const STORAGE_KEY = "auracast_wlpr_stats_v2";
@@ -323,10 +323,6 @@ export default function TvSignIn() {
     };
   }, []);
 
-  // Progress metrics: how many unique photos have appeared
-  const stats = statsRef.current;
-  const uniqueSeenCount = wallpapers.filter((p) => (stats[p] || 0) > 0).length;
-
   return (
     <main
       className={`tv-page ambient-page ${isSwipingUpExit ? "page-swiping-up" : ""}`}
@@ -350,7 +346,7 @@ export default function TvSignIn() {
       <header className="tv-header">
         <div className="tv-brand">
           <span className="tv-brand-orb">
-            <Wifi size={18} />
+            <Wifi size={3.6} />
           </span>
           <span>auracast</span>
         </div>
@@ -361,7 +357,7 @@ export default function TvSignIn() {
 
       <section className="ambient-info" aria-label="Rewa ambient information">
         <div className="ambient-weather">
-          <CloudSun size={27} />
+          <CloudSun size={5.4} />
           <div>
             <strong>{weather ? `${Math.round(weather.temperature)}°C` : "—"}</strong>
             <span>
@@ -374,22 +370,12 @@ export default function TvSignIn() {
         <div className="ambient-place">Rewa, Madhya Pradesh</div>
         <div className="ambient-time">{formatTime(clock)}</div>
         <div className="ambient-date">{formatDate(clock)}</div>
-        <div
-          className="ambient-progress"
-          title={`${uniqueSeenCount} of ${wallpapers.length} wallpapers discovered`}
-        >
-          <span
-            style={{
-              width: `${(uniqueSeenCount / (wallpapers.length || 1)) * 100}%`,
-            }}
-          />
-        </div>
         <div className="ambient-tap-hint">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+          <svg width="2.4" height="2.4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
             <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
             <polyline points="9 22 9 12 15 12 15 22"/>
           </svg>
-          <span>Tap anywhere to continue · {uniqueSeenCount}/{wallpapers.length} discovered</span>
+          <span>Tap anywhere to continue</span>
         </div>
       </section>
     </main>

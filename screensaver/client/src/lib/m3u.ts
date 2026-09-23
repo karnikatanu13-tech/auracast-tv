@@ -22,7 +22,7 @@ export interface TvChannel {
 export type ProbeStatus = "untested" | "checking" | "playable" | "blocked" | "dead";
 
 export interface ProbeResult {
-  status: Exclude<ProbeStatus, "untested" | "checking">;
+  status: Exclude<ProbeStatus, "checking">;
   reason: string;
 }
 
@@ -143,14 +143,21 @@ export async function probeChannel(ch: TvChannel, timeoutMs = 9000): Promise<Pro
     }
     return { status: "playable", reason: "playlist OK" };
   } catch (err: any) {
-    if (err?.name === "AbortError") return { status: "dead", reason: "timeout" };
-    return { status: "dead", reason: "unreachable" };
+    // A failed fetch proves nothing: CORS-blocked or flaky networks throw
+    // even for streams that play fine. Stay "untested" so working channels
+    // are never auto-removed — real playback failure is the ground truth
+    // (it marks dead + auto-advances). Only HTTP errors and bad bodies
+    // above count as definitive.
+    if (err?.name === "AbortError") return { status: "untested", reason: "timeout" };
+    return { status: "untested", reason: "probe blocked" };
   } finally {
     window.clearTimeout(timer);
   }
 }
 
-const STATUS_KEY = "aura_iptv_status_v1";
+// v2: v1 accumulated false "dead" marks from the old probe (any fetch
+// throw counted as dead, hiding working channels). Fresh slate.
+const STATUS_KEY = "aura_iptv_status_v2";
 const STATUS_TTL = 7 * 24 * 60 * 60 * 1000;
 
 export function loadStatuses(): Record<string, { s: ProbeStatus; at: number }> {

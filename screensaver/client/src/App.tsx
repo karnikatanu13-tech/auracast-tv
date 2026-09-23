@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ThemeProvider } from "./contexts/ThemeContext";
+import Cinema from "./pages/Cinema";
 import Home from "./pages/Home";
 import LiveTV from "./pages/LiveTV";
 import Next from "./pages/Next";
@@ -35,11 +36,13 @@ function App() {
   const isYouTube = path === "/youtube" || path === "/youtube/";
   const isYouTubeSplash = path === "/youtube-splash" || path === "/youtube-splash/";
   const isLiveTv = path === "/livetv" || path === "/livetv/";
+  const isCinema = path === "/cinema" || path === "/cinema/";
   const isTvHome = path === "/next" || path === "/next/" || path === "/tv-signin" || path === "/tv-signin/";
   const isScreensaver = path === "/screensaver" || path === "/screensaver/" || path.startsWith("/screensaver/");
 
   if (isYouTubeSplash) return <ThemeProvider defaultTheme="dark"><YouTubeSplash /></ThemeProvider>;
   if (isLiveTv) return <ThemeProvider defaultTheme="dark"><LiveTV /></ThemeProvider>;
+  if (isCinema) return <ThemeProvider defaultTheme="dark"><Cinema /></ThemeProvider>;
   if (isYouTube) return <ThemeProvider defaultTheme="dark"><YouTubeTV /></ThemeProvider>;
   if (isStorage) return <ThemeProvider defaultTheme="dark"><Next /></ThemeProvider>;
   if (isScreensaver) return <ThemeProvider defaultTheme="dark"><TvSignIn /></ThemeProvider>;

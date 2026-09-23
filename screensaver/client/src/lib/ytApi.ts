@@ -1,7 +1,29 @@
 // Single source of truth for the YouTube Data API v3 key.
 // Imported by YouTubeTV, TVHome hub rows, and anything else that calls
 // the API directly — never hardcode the key in a page again.
-export const YOUTUBE_API_KEY = "AIzaSyBTbhX6g1vHrrXxfXvnICet7deUeH2eN98";
+//
+// 2026-09-21: the previous key's *search* quota hit 429 (Live + Shorts
+// both use /search), so rotation is now built in: YOUTUBE_API_KEY is the
+// working key, YOUTUBE_API_KEYS lists fallbacks for ytApiFetch().
+export const YOUTUBE_API_KEY = "AIzaSyAzYaKi9EuCEilolzQfWwr9hu5JRfAcJfQ";
+const YOUTUBE_API_KEYS_FALLBACK = "AIzaSyBTbhX6g1vHrrXxfXvnICet7deUeH2eN98";
+export const YOUTUBE_API_KEYS = [YOUTUBE_API_KEY, YOUTUBE_API_KEYS_FALLBACK];
+
+// Fetch wrapper that rotates keys on quota/rate errors (403/429).
+// Pass a URL built with any of the known keys; the key param is swapped.
+export async function ytApiFetch(input: string, init?: RequestInit): Promise<Response> {
+  let lastRes: Response | null = null;
+  for (const key of YOUTUBE_API_KEYS) {
+    const url = input.replace(/([?&])key=[^&]*/, `$1key=${key}`);
+    if (!/[?&]key=/.test(url)) {
+      lastRes = await fetch(`${url}${url.includes("?") ? "&" : "?"}key=${key}`, init);
+    } else {
+      lastRes = await fetch(url, init);
+    }
+    if (lastRes.status !== 403 && lastRes.status !== 429) return lastRes;
+  }
+  return lastRes as Response;
+}
 
 // Central kill-switch for YouTube Data API traffic (quota protection).
 //
