@@ -1,3 +1,4 @@
+import { ArrowUpRight } from "lucide-react";
 import { type CSSProperties, useEffect, useState } from "react";
 
 const letters = ["p", "r", "a", "n", "a", "v"];
@@ -47,25 +48,36 @@ export default function Home({ onGoNext }: HomeProps) {
             ))}
             <span className="title-dot">.</span>
           </h1>
+          <button
+            className="enter-button"
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleNext();
+            }}
+          >
+            <span>Enter</span>
+            <ArrowUpRight size={15} />
+          </button>
         </div>
       </section>
       <div
         style={{
           position: "absolute",
-          bottom: "6.4px",
+          bottom: "32px",
           left: "50%",
           transform: "translateX(-50%)",
           color: "rgba(255,255,255,0.45)",
-          fontSize: "2.4px",
+          fontSize: "12px",
           letterSpacing: "0.12em",
           textTransform: "uppercase",
           display: "flex",
           alignItems: "center",
-          gap: "1.6px",
+          gap: "8px",
           pointerEvents: "none",
         }}
       >
-        <svg width="2.8" height="2.8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <polyline points="18 15 12 9 6 15" />
         </svg>
         <span>Click anywhere to swipe up</span>

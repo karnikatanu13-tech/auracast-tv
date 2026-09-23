@@ -52,17 +52,17 @@ export default function Next() {
   };
 
   if (authLoading) {
-    return <main className="storage-page storage-loading"><Loader2 className="spin" size={4.4} /><span>Preparing secure storage</span></main>;
+    return <main className="storage-page storage-loading"><Loader2 className="spin" size={22} /><span>Preparing secure storage</span></main>;
   }
 
   if (!isAuthenticated) {
     return (
       <main className="storage-page storage-locked">
-        <div className="storage-lock-mark"><LockKeyhole size={4} /></div>
+        <div className="storage-lock-mark"><LockKeyhole size={20} /></div>
         <span className="storage-kicker">pranav / file storage</span>
         <h1>Your files,<br /><em>kept close.</em></h1>
         <p>Sign in to securely upload and access your personal assets.</p>
-        <button className="storage-button" type="button" onClick={() => startLogin()}>Sign in <ArrowUpRight size={3.2} /></button>
+        <button className="storage-button" type="button" onClick={() => startLogin()}>Sign in <ArrowUpRight size={16} /></button>
         <a className="storage-back" href="/">Back to splash</a>
       </main>
     );
@@ -72,23 +72,23 @@ export default function Next() {
     <main className="storage-page">
       <header className="storage-header">
         <a className="storage-brand" href="/">pranav<span>.</span></a>
-        <div className="storage-user"><span>{user?.name || user?.email || "Signed in"}</span><button type="button" onClick={() => logout()} aria-label="Sign out"><LogOut size={3} /></button></div>
+        <div className="storage-user"><span>{user?.name || user?.email || "Signed in"}</span><button type="button" onClick={() => logout()} aria-label="Sign out"><LogOut size={15} /></button></div>
       </header>
       <section className="storage-shell">
         <div className="storage-intro"><span className="storage-kicker">private file storage</span><h1>Keep the<br /><em>good stuff.</em></h1><p>Upload images, documents, and other working files. Files are stored privately and referenced securely by your account.</p></div>
         <div className="storage-panel">
           <input ref={fileInputRef} type="file" hidden onChange={(event) => handleFile(event.target.files?.[0])} />
           <button className="dropzone" type="button" onClick={() => fileInputRef.current?.click()}>
-            <span className="upload-icon"><UploadCloud size={4.8} /></span>
+            <span className="upload-icon"><UploadCloud size={24} /></span>
             <strong>{uploadMutation.isPending ? "Uploading securely…" : "Choose a file to upload"}</strong>
             <span>10 MB maximum · any file type</span>
-            {uploadMutation.isPending ? <Loader2 className="spin dropzone-loader" size={3.2} /> : <FileUp className="dropzone-arrow" size={3.4} />}
+            {uploadMutation.isPending ? <Loader2 className="spin dropzone-loader" size={16} /> : <FileUp className="dropzone-arrow" size={17} />}
           </button>
-          {selectedName && <div className="upload-feedback">{uploadMutation.isSuccess ? <Check size={3} /> : <Paperclip size={3} />}<span>{message || (uploadMutation.isSuccess ? `${selectedName} is stored.` : selectedName)}</span></div>}
+          {selectedName && <div className="upload-feedback">{uploadMutation.isSuccess ? <Check size={15} /> : <Paperclip size={15} />}<span>{message || (uploadMutation.isSuccess ? `${selectedName} is stored.` : selectedName)}</span></div>}
           {uploadMutation.error && <div className="upload-error">Upload failed. Please try again.</div>}
         </div>
       </section>
-      <section className="file-list-section"><div className="file-list-heading"><span>Your stored files</span><span>{filesQuery.data?.length ?? 0} items</span></div>{filesQuery.isLoading ? <div className="file-empty"><Loader2 className="spin" size={3.6} /></div> : filesQuery.data?.length ? <div className="file-list">{filesQuery.data.map((file) => <a className="file-row" href={file.fileUrl} target="_blank" rel="noreferrer" key={file.id}><span className="file-type">{file.mimeType.split("/")[0]}</span><span className="file-name">{file.originalName}</span><span className="file-size">{formatSize(file.size)}</span><ArrowUpRight size={3.2} /></a>)}</div> : <div className="file-empty">No files yet. Your next upload will appear here.</div>}</section>
+      <section className="file-list-section"><div className="file-list-heading"><span>Your stored files</span><span>{filesQuery.data?.length ?? 0} items</span></div>{filesQuery.isLoading ? <div className="file-empty"><Loader2 className="spin" size={18} /></div> : filesQuery.data?.length ? <div className="file-list">{filesQuery.data.map((file) => <a className="file-row" href={file.fileUrl} target="_blank" rel="noreferrer" key={file.id}><span className="file-type">{file.mimeType.split("/")[0]}</span><span className="file-name">{file.originalName}</span><span className="file-size">{formatSize(file.size)}</span><ArrowUpRight size={16} /></a>)}</div> : <div className="file-empty">No files yet. Your next upload will appear here.</div>}</section>
     </main>
   );
 }

@@ -1074,11 +1074,11 @@ export default function LiveTV() {
       </div>
 
       <header className="glass-top-nav">
-        <button type="button" className="glass-round-button" onClick={() => navigate("/")} aria-label="Home"><Home size={3.4} /></button>
+        <button type="button" className="glass-round-button" onClick={() => navigate("/")} aria-label="Home"><Home size={17} /></button>
         <div className="glass-wordmark">PRANAV <b>TV</b></div>
         <div className="glass-nav-spacer" />
         <span className="glass-clock">{new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
-        <button type="button" className="glass-round-button glass-hide-with-menu" onClick={() => { setMutedAndApply(!muted); keepMenuOpen(); }} aria-label={muted ? "Unmute" : "Mute"}>{muted ? <VolumeX size={3.4} /> : <Volume2 size={3.4} />}</button>
+        <button type="button" className="glass-round-button glass-hide-with-menu" onClick={() => { setMutedAndApply(!muted); keepMenuOpen(); }} aria-label={muted ? "Unmute" : "Mute"}>{muted ? <VolumeX size={17} /> : <Volume2 size={17} />}</button>
         {(premiumId || foreverId) && <button type="button" className="glass-round-button glass-hide-with-menu" style={ccOn ? { background: "#fff", color: "#000" } : undefined} onClick={toggleCaptions} aria-label="Captions">CC</button>}
         <button type="button" className="glass-round-button glass-hide-with-menu" style={casting ? { background: "#fff", color: "#000" } : undefined} onClick={castCurrent} aria-label="Cast">📺</button>
         <button type="button" className="glass-round-button glass-hide-with-menu" onClick={() => { setSettingsOpen((open) => !open); keepMenuOpen(); }} aria-label="Settings">⚙</button>

@@ -33,7 +33,7 @@ export default function YouTubeSplash() {
         <div className="yt-intro-splash__side-note">PLAY / PAUSE / REPEAT</div>
         <div className="yt-intro-splash__mark-wrap">
           <div className="yt-intro-splash__play-tile">
-            <Play className="yt-intro-splash__play" size={2.96} fill="currentColor" strokeWidth={1.5} />
+            <Play className="yt-intro-splash__play" size={74} fill="currentColor" strokeWidth={1.5} />
             <span className="yt-intro-splash__tile-corner">01</span>
           </div>
           <div className="yt-intro-splash__wordmark" aria-label="YouTube">
@@ -51,7 +51,7 @@ export default function YouTubeSplash() {
         <span>Press anywhere to enter</span>
         <span className="yt-intro-splash__progress"><i /></span>
         <button type="button" onClick={(event) => { event.stopPropagation(); enter(); }}>
-          Enter <ArrowUpRight size={3.4} />
+          Enter <ArrowUpRight size={17} />
         </button>
       </div>
     </main>

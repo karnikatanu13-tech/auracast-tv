@@ -837,7 +837,7 @@ export default function Cinema() {
                 }}
                 placeholder="Search movies, series, YouTube"
               />
-              <button type="button" className="glass-menu-toggle" style={{ borderRadius: 2, padding: "1.2px 2.4px", fontSize: 2.2 }} onClick={() => runSearch(query)}>Search</button>
+              <button type="button" className="glass-menu-toggle" style={{ borderRadius: 6, padding: "6px 12px", fontSize: 11 }} onClick={() => runSearch(query)}>Search</button>
             </div>
             {history.length > 0 && (
               <div className="cs-history">
@@ -1321,7 +1321,7 @@ export default function Cinema() {
                   onChange={(e) => setRepoUrl(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") addRepo(); }}
                   placeholder="Paste repo.json URL to install…"
-                  style={{ flex: 1, padding: "1.8px 2.4px", border: "1px solid rgba(255,255,255,.25)", borderRadius: 2, color: "#fff", background: "rgba(255,255,255,.06)", fontSize: 2.4 }}
+                  style={{ flex: 1, padding: "8px 12px", border: "1px solid rgba(255,255,255,.25)", borderRadius: 8, color: "#fff", background: "rgba(255,255,255,.06)", fontSize: 12 }}
                 />
                 <button type="button" className="cs-toggle is-on" disabled={repoBusy} onClick={addRepo}>{repoBusy ? "…" : "Install"}</button>
               </div>
