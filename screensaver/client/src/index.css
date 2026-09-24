@@ -2856,3 +2856,70 @@ html, body, #root {
 }
 .tv-scale-frame > .splash-screen h1 { font-weight: 750; text-shadow: 0 4px 22px rgba(0,0,0,.7); }
 
+/* TV readability: keep image color bright, place darkness only behind text and controls. */
+.tv-home .tv-home-shade {
+  background: linear-gradient(90deg, rgba(0,0,0,.84) 0%, rgba(0,0,0,.48) 31%, rgba(0,0,0,.08) 62%, rgba(0,0,0,.2) 100%), linear-gradient(180deg, rgba(0,0,0,.52) 0%, transparent 22%, transparent 68%, rgba(0,0,0,.72) 100%);
+}
+.tv-home .tv-nav,
+.tv-home .tv-subnav {
+  background: linear-gradient(180deg, rgba(0,0,0,.86), rgba(0,0,0,.52));
+  border-color: rgba(255,255,255,.18);
+}
+.tv-home .tv-hero-copy {
+  position: relative;
+  isolation: isolate;
+}
+.tv-home .tv-hero-copy::before {
+  z-index: -1;
+  top: 8%;
+  left: -13%;
+  width: 116%;
+  height: 84%;
+  background: radial-gradient(ellipse at 35% 50%, rgba(0,0,0,.82) 0%, rgba(0,0,0,.5) 48%, transparent 82%);
+  filter: blur(16px);
+}
+.tv-home .tv-hero :is(.tv-hero-kicker, .tv-meta, .tv-hero p, .tv-hero-cue),
+.tv-home :is(.tv-rail-head h2, .tv-rail-head div, .tv-section-overline, .tv-platforms-hint, .tv-home-footer) {
+  text-shadow: 0 2px 10px rgba(0,0,0,.92), 0 1px 2px rgba(0,0,0,.8);
+}
+.tv-home .tv-content-card,
+.tv-home .tv-platform-tile {
+  background: linear-gradient(180deg, rgba(0,0,0,.08) 0%, rgba(0,0,0,.76) 100%);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.18), 0 8px 22px rgba(0,0,0,.28);
+}
+.tv-home .tv-content-card :is(strong, > span:last-child),
+.tv-home .tv-platform-tile :is(.tv-platform-mark, .tv-platform-caption) {
+  position: relative;
+  z-index: 2;
+  text-shadow: 0 2px 9px rgba(0,0,0,.96);
+}
+.tv-home .tv-card-image::after {
+  background: linear-gradient(180deg, transparent 48%, rgba(0,0,0,.48) 100%);
+}
+.tv-home :is(.tv-primary, .tv-secondary, .tv-nav-links button, .tv-nav-actions button, .tv-subnav button) {
+  box-shadow: 0 2px 12px rgba(0,0,0,.58), inset 0 1px 0 rgba(255,255,255,.22);
+}
+
+.yt-tv-page .yt-tv-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: linear-gradient(90deg, rgba(0,0,0,.84) 0%, rgba(0,0,0,.38) 46%, transparent 78%), linear-gradient(0deg, rgba(0,0,0,.72), transparent 68%);
+  pointer-events: none;
+}
+.yt-tv-page .yt-tv-hero-copy,
+.yt-tv-page .yt-tv-hero-progress,
+.yt-tv-page .yt-tv-hero-nav-btn { z-index: 2; }
+.yt-tv-page .yt-tv-hero :is(.yt-tv-kicker, .yt-tv-hero h1, .yt-tv-hero p, .yt-tv-hero-counter) { text-shadow: 0 2px 12px rgba(0,0,0,.96), 0 1px 3px #000; }
+.yt-tv-page .yt-tv-section-head,
+.yt-tv-page .yt-tv-shorts-panel-head { text-shadow: 0 2px 10px rgba(0,0,0,.9); }
+.yt-tv-page :is(.yt-tv-card, .yt-tv-short-card, .yt-tv-portrait-short-card) { text-shadow: 0 2px 9px rgba(0,0,0,.92); }
+.yt-tv-page :is(.yt-tv-card > span, .yt-tv-channel-name, .yt-tv-meta-details, .yt-tv-portrait-sub, .yt-tv-short-card small) { color: #f0f0f0; }
+.yt-tv-page :is(.yt-tv-format-row button, .yt-tv-section-head button, .yt-tv-actions button, .yt-tv-nav button) { text-shadow: 0 2px 8px rgba(0,0,0,.9); }
+
+.cs-page .cs-backdrop { opacity: .3; filter: brightness(.72) saturate(1.1); }
+.cs-page :is(.cs-rail h3, .cs-details-hero h1, .cs-details-hero p, .cs-meta-line, .cs-hint) { text-shadow: 0 2px 12px rgba(0,0,0,.95), 0 1px 3px #000; }
+.cs-page :is(.cs-card, .cs-stream-row, .cs-repo, .cs-tabs, .cs-file-row) { background: linear-gradient(180deg, rgba(0,0,0,.12), rgba(0,0,0,.78)); }
+.cs-page :is(.cs-card small, .cs-stream-meta, .cs-repo small, .cs-tab, .cs-cast) { color: #f0f0f0; text-shadow: 0 2px 8px rgba(0,0,0,.9); }
+
