@@ -32,8 +32,6 @@ function App() {
     };
   }, []);
 
-  // Project flow: splash (/) -> slideshow (/screensaver) -> hub (/next).
-  // The splash hands off to the slideshow stage, never straight to /next.
   const goToSlideshow = () => {
     if (isSwipingToNextRef.current) return;
     isSwipingToNextRef.current = true;
@@ -64,25 +62,11 @@ function App() {
   if (isScreensaver) return <ThemeProvider defaultTheme="dark"><div className="tv-scale-frame"><TvSignIn /></div></ThemeProvider>;
   if (isTvHome) return <ThemeProvider defaultTheme="dark"><div className="tv-scale-frame"><TVHome /></div></ThemeProvider>;
 
-  // Default route is the splash page (Home). The slideshow lives behind it
-  // only as a swipe-out backdrop; the real stage is /screensaver.
   return (
     <ThemeProvider defaultTheme="dark">
       <div className="tv-scale-frame">
-         <div style={{ position: "relative", width: "100%", height: "100%", overflow: "hidden", background: "#000" }}>
-          <div
-            style={{
-              position: "absolute",
-              inset: 0,
-              zIndex: 50,
-              transition: "transform 750ms cubic-bezier(0.16, 1, 0.3, 1), opacity 750ms cubic-bezier(0.16, 1, 0.3, 1)",
-              transform: isSwipingToNext ? "translate3d(0, -100%, 0)" : "translate3d(0, 0, 0)",
-              opacity: isSwipingToNext ? 0.95 : 1,
-              pointerEvents: isSwipingToNext ? "none" : "auto",
-            }}
-          >
-            <Home onGoNext={goToSlideshow} />
-          </div>
+        <div className={`splash-stage${isSwipingToNext ? " is-exiting" : ""}`}>
+          <Home onGoNext={goToSlideshow} />
         </div>
       </div>
     </ThemeProvider>
