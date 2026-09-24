@@ -202,10 +202,16 @@ export default function PlayerControls({
   const bufferedPct = duration > 0 ? Math.min(100, (buffered / duration) * 100) : 0;
 
   return (
-    <div className="cs-controls" onClick={(e) => e.stopPropagation()}>
+    <div
+      className="cs-controls"
+      role="toolbar"
+      aria-label={`Playback controls for ${title}`}
+      style={{ position: "absolute", inset: 0, boxSizing: "border-box", overflow: "visible" }}
+      onClick={(e) => e.stopPropagation()}
+    >
       <input ref={fileRef} type="file" accept=".srt,.vtt,.sub" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) onUploadSub?.(f); e.target.value = ""; setMenu("none"); }} />
       <div className="cs-controls-top">
-        <button type="button" className="cs-btn" onClick={onBack} aria-label="Back">‹</button>
+        <button type="button" className="cs-btn" onClick={onBack} aria-label="Back to title details">‹</button>
         <div className="cs-title">
           <b>{title}</b>
           {subtitle && <small>{subtitle}</small>}
@@ -235,6 +241,7 @@ export default function PlayerControls({
                 if (v && isFinite(v.duration)) v.currentTime = Number(e.target.value);
               }}
               aria-label="Seek"
+              style={{ height: 32, cursor: "pointer" }}
             />
           </div>
           <span>{fmt(duration)}</span>
@@ -252,12 +259,13 @@ export default function PlayerControls({
               } catch {}
             }}
             aria-label="Volume" className="cs-vol"
+            style={{ height: 32, cursor: "pointer" }}
           />
-          <button type="button" className="cs-chip" onClick={cycleSpeed} aria-label="Playback speed">{SPEEDS[speedIdx]}×</button>
+          <button type="button" className="cs-chip" onClick={cycleSpeed} aria-label={`Playback speed ${SPEEDS[speedIdx]} times`}>{SPEEDS[speedIdx]}×</button>
           <div className="cs-menu-wrap">
-            <button type="button" className={`cs-chip${subIndex >= 0 ? " is-on" : ""}`} onClick={() => setMenu(menu === "subs" ? "none" : "subs")} aria-label="Subtitles">CC{subIndex >= 0 && subtitles[subIndex] ? ` · ${subtitles[subIndex].label.slice(0, 8)}` : ""}</button>
+            <button type="button" className={`cs-chip${subIndex >= 0 ? " is-on" : ""}`} onClick={() => setMenu(menu === "subs" ? "none" : "subs")} aria-label={`Subtitles: ${subIndex >= 0 && subtitles[subIndex] ? subtitles[subIndex].label : "off"}`} aria-expanded={menu === "subs"} aria-haspopup="menu">CC{subIndex >= 0 && subtitles[subIndex] ? ` · ${subtitles[subIndex].label.slice(0, 8)}` : ""}</button>
             {menu === "subs" && (
-              <div className="cs-menu">
+              <div className="cs-menu" role="menu" aria-label="Subtitle choices">
                 <button type="button" className={subIndex < 0 ? "is-active" : ""} onClick={() => { onSubIndex?.(-1); setMenu("none"); }}>Off</button>
                 {subtitles.map((s, i) => (
                   <button key={s.url + i} type="button" className={i === subIndex ? "is-active" : ""} onClick={() => { onSubIndex?.(i); setMenu("none"); }}>{s.label}</button>
@@ -278,12 +286,12 @@ export default function PlayerControls({
               </div>
             )}
           </div>
-          <button type="button" className="cs-chip" onClick={cycleAspect} aria-label="Aspect ratio">{ASPECTS[aspectIdx].label}</button>
+          <button type="button" className="cs-chip" onClick={cycleAspect} aria-label={`Video display: ${ASPECTS[aspectIdx].label}. Change aspect ratio`}>{ASPECTS[aspectIdx].label}</button>
           {qualities.length > 1 && (
             <div className="cs-menu-wrap">
-              <button type="button" className="cs-chip" onClick={() => setMenu(menu === "quality" ? "none" : "quality")}>{qualities[qualityIndex]?.label || "Quality"}</button>
+              <button type="button" className="cs-chip" onClick={() => setMenu(menu === "quality" ? "none" : "quality")} aria-label={`Video quality: ${qualities[qualityIndex]?.label || "unknown"}. Change quality`} aria-expanded={menu === "quality"} aria-haspopup="menu">{qualities[qualityIndex]?.label || "Quality"}</button>
               {menu === "quality" && (
-                <div className="cs-menu">
+                <div className="cs-menu" role="menu" aria-label="Video quality choices">
                   {qualities.map((q, i) => (
                     <button key={q.label + i} type="button" className={i === qualityIndex ? "is-active" : ""} onClick={() => { onQualityChange(i); setMenu("none"); }}>{q.label}</button>
                   ))}
@@ -292,9 +300,9 @@ export default function PlayerControls({
             </div>
           )}
           <div className="cs-menu-wrap">
-            <button type="button" className={`cs-chip${sleepIdx > 0 ? " is-on" : ""}`} onClick={() => setMenu(menu === "sleep" ? "none" : "sleep")} aria-label="Sleep timer">⏾{sleepIdx > 0 ? ` ${SLEEP_MINUTES[sleepIdx]}m` : ""}</button>
+            <button type="button" className={`cs-chip${sleepIdx > 0 ? " is-on" : ""}`} onClick={() => setMenu(menu === "sleep" ? "none" : "sleep")} aria-label={`Sleep timer${sleepLeft ? `, ${sleepLeft} remaining` : ", off"}`} aria-expanded={menu === "sleep"} aria-haspopup="menu">⏾{sleepIdx > 0 ? ` ${SLEEP_MINUTES[sleepIdx]}m` : ""}</button>
             {menu === "sleep" && (
-              <div className="cs-menu">
+              <div className="cs-menu" role="menu" aria-label="Sleep timer choices">
                 {SLEEP_MINUTES.map((m, i) => (
                   <button key={m} type="button" className={i === sleepIdx ? "is-active" : ""} onClick={() => applySleep(i)}>{m === 0 ? "Off" : `${m} min`}</button>
                 ))}

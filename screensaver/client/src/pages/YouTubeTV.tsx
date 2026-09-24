@@ -320,7 +320,11 @@ export default function YouTubeTV() {
   playingIndexRef.current = playingIndex;
 
   const toastTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const pageScrollRef = useRef<HTMLDivElement | null>(null);
   const loadMoreHomeTriggerRef = useRef<HTMLDivElement | null>(null);
+  const isLoadingMoreRef = useRef(false);
+  const homeFeedRef = useRef<YtVideo[]>([]);
+  homeFeedRef.current = homeFeed;
   const loadMoreShortsTriggerRef = useRef<HTMLDivElement | null>(null);
   const seenVideoIdsRef = useRef<Set<string>>(new Set());
   // Resume snapshot: seconds to start playback at, captured at play time.
@@ -1223,10 +1227,12 @@ export default function YouTubeTV() {
   // ---------------------------------------------------------------------------
   // INFINITE SCROLL LOADER (Strict Deduplication & Language Filter)
   // ---------------------------------------------------------------------------
-  const loadMoreFeed = async () => {
-    if (isLoadingMore || isYtApiPaused()) return;
+  const loadMoreFeed = async (): Promise<number> => {
+    if (isLoadingMoreRef.current || isYtApiPaused()) return 0;
+    isLoadingMoreRef.current = true;
     setIsLoadingMore(true);
 
+    let loadedCount = 0;
     try {
       affinityQueryIndexRef.current += 1;
       const affinities = deriveWatchAffinities(watchRecords);
@@ -1264,7 +1270,10 @@ export default function YouTubeTV() {
           setHomeFeed((prev) => {
             const existing = new Set(prev.map((v) => v.id));
             const filtered = ranked.filter((v) => !existing.has(v.id));
-            return [...prev, ...filtered];
+            const next = [...prev, ...filtered];
+            loadedCount = filtered.length;
+            homeFeedRef.current = next;
+            return next;
           });
           triggerToast(`✨ +${ranked.length} videos loaded`);
         }
@@ -1282,7 +1291,10 @@ export default function YouTubeTV() {
         setHomeFeed((prev) => {
           const existing = new Set(prev.map((v) => v.id));
           const filtered = ranked.filter((v) => !existing.has(v.id));
-          return [...prev, ...filtered];
+          const next = [...prev, ...filtered];
+          loadedCount = filtered.length;
+          homeFeedRef.current = next;
+          return next;
         });
         if (ranked.length > 0) {
           triggerToast(`🔥 +${ranked.length} trending videos`);
@@ -1291,18 +1303,20 @@ export default function YouTubeTV() {
     } catch (err) {
       console.warn("Infinite scroll load error:", err);
     } finally {
+      isLoadingMoreRef.current = false;
       setIsLoadingMore(false);
     }
+    return loadedCount;
   };
 
   useEffect(() => {
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && !isLoadingMore && activeNav === "Home") {
+        if (entries[0].isIntersecting && !isLoadingMoreRef.current && (activeNav === "Home" || activeNav === "Explore")) {
           loadMoreFeed();
         }
       },
-      { rootMargin: "350px" }
+      { root: pageScrollRef.current, rootMargin: "350px" }
     );
 
     if (loadMoreHomeTriggerRef.current) {
@@ -1616,9 +1630,10 @@ export default function YouTubeTV() {
       setIsPlaying(true);
       setShowControls(true);
     } else {
-      loadMoreFeed().then(() => {
-        if (homeFeed.length > nextIdx) {
-          const nextVid = homeFeed[nextIdx];
+      loadMoreFeed().then((loadedCount) => {
+        const latestFeed = homeFeedRef.current;
+        if (loadedCount > 0 && latestFeed.length > nextIdx) {
+          const nextVid = latestFeed[nextIdx];
           syncWatchRecord(nextVid, 2);
           resumeStartRef.current = resolveResume(nextVid);
           setPlayingIndex(nextIdx);
@@ -1821,8 +1836,10 @@ export default function YouTubeTV() {
 
   return (
     <main
+      ref={pageScrollRef}
       className="yt-tv-page"
-      style={{ minHeight: "100vh", backgroundColor: "#090909", color: "#fff" }}
+      aria-label="YouTube TV"
+      style={{ backgroundColor: "#090909", color: "#fff" }}
     >
       {/* Toast Alert */}
       {toastMessage && (
@@ -1833,7 +1850,7 @@ export default function YouTubeTV() {
       )}
 
       {/* Full-Width Upper Navigation Bar */}
-      <header className="yt-tv-topbar">
+      <header className="yt-tv-topbar" style={{ width: "100%" }}>
         {/* Brand */}
         <div
           className="yt-tv-brand"
@@ -1851,7 +1868,7 @@ export default function YouTubeTV() {
         </div>
 
         {/* Center Nav Links */}
-        <nav className="yt-tv-nav">
+        <nav className="yt-tv-nav" aria-label="YouTube TV main navigation">
           {[
             { label: "Home", icon: Home },
             { label: "Shorts", icon: YouTubeShortsIcon },
@@ -1865,6 +1882,8 @@ export default function YouTubeTV() {
               key={label}
               className={activeNav === label ? "is-active" : ""}
               type="button"
+              aria-label={`Go to ${label}`}
+              aria-current={activeNav === label ? "page" : undefined}
               onClick={() => {
                 if (label === "Living Room") {
                   window.location.href = "/tv";
@@ -1954,12 +1973,14 @@ export default function YouTubeTV() {
 
       {/* Format Filter Bar (Chips) - Hidden when on dedicated Shorts page */}
       {activeNav !== "Shorts" && (
-        <div className="yt-tv-format-row" aria-label="YouTube formats">
+        <div className="yt-tv-format-row" role="group" aria-label="Video format filters">
           {DYNAMIC_CATEGORIES.map(({ label, id }) => (
             <button
               key={label}
               className={activeFormat === label ? "is-active" : ""}
               type="button"
+              aria-label={`Show ${label} videos`}
+              aria-pressed={activeFormat === label}
               onClick={() => handleFormatSelect(label, id)}
             >
               {label === "Live Now" && <Radio size={14} color="#ff3b47" />}
@@ -2080,6 +2101,7 @@ export default function YouTubeTV() {
                       key={record.id + "-continue"}
                       type="button"
                       className="yt-tv-card"
+                      aria-label={`Continue watching ${record.title} by ${record.channelTitle}. ${record.isLive ? "Live now" : `${remaining > 0 ? `${formatClock(remaining)} remaining` : record.duration || ""}`}`}
                       onClick={() =>
                         playVideo({
                           id: record.id,
@@ -2170,6 +2192,7 @@ export default function YouTubeTV() {
                   key={video.id + "-search-" + idx}
                   type="button"
                   className="yt-tv-card"
+                  aria-label={`Watch ${video.title} by ${video.channelTitle}${video.isLive ? ", live now" : video.duration ? `, ${video.duration}` : ""}`}
                   onClick={() => playVideo(video, searchResults)}
                 >
                   <div
@@ -2264,6 +2287,7 @@ export default function YouTubeTV() {
                     key={video.id + "-live-page-" + idx}
                     type="button"
                     className="yt-tv-card"
+                    aria-label={`Watch live ${video.title} by ${video.channelTitle}. ${video.categoryTag || "Live broadcast"}`}
                     onClick={() => playVideo(video, displayStreams)}
                   >
                     <div
@@ -2324,6 +2348,9 @@ export default function YouTubeTV() {
               </div>
               <div
                 ref={loadMoreLiveTriggerRef}
+                role="status"
+                aria-live="polite"
+                aria-label={isLoadingMoreLive ? "Loading 20 more live broadcasts" : liveExhausted ? "All caught up on live broadcasts" : "20 more live broadcasts available by scrolling"}
                 style={{ padding: "24px", textAlign: "center", color: "#9aa0a6", fontSize: "14px" }}
               >
                 {isLoadingMoreLive
@@ -2359,6 +2386,7 @@ export default function YouTubeTV() {
                   key={video.id + "-home-live-" + idx}
                   type="button"
                   className="yt-tv-card"
+                  aria-label={`Watch live news ${video.title} by ${video.channelTitle}`}
                   onClick={() => playVideo(video, liveNewsVideos)}
                 >
                   <div
@@ -2407,13 +2435,27 @@ export default function YouTubeTV() {
         {/* Fit in screen, no page scroll, right controls, 3+2 cache      */}
         {/* ============================================================= */}
         {activeNav === "Shorts" && (
-          <div className="yt-tv-shorts-fullscreen-page" onWheel={handleShortsWheel} onTouchStart={handleShortsTouchStart} onTouchEnd={handleShortsTouchEnd}>
+          <div
+            className="yt-tv-shorts-fullscreen-page"
+            role="region"
+            aria-label="YouTube Shorts full-screen viewer"
+            style={{
+              top: "10%",
+              right: "auto",
+              bottom: "auto",
+              width: "100%",
+              height: "90%"
+            }}
+            onWheel={handleShortsWheel}
+            onTouchStart={handleShortsTouchStart}
+            onTouchEnd={handleShortsTouchEnd}
+          >
             <div className="yt-tv-shorts-scroll-hint">
               <ChevronUp size={12} /> Scroll or use arrow keys for next short <ChevronDown size={12} />
             </div>
 
             {shortsCache.length > 0 && shortsCache[activeShortIdx] ? (
-              <div className="yt-tv-shorts-container">
+              <div className="yt-tv-shorts-container" style={{ height: "calc(100% - 28px)", maxHeight: "4300px" }}>
                 <div className="yt-tv-shorts-viewport">
                   <iframe
                     key={shortsCache[activeShortIdx].id}
@@ -2442,12 +2484,14 @@ export default function YouTubeTV() {
                 </div>
 
                 {/* Vertical Right-Aligned Action Rail (Like, Up, Down, Exit) */}
-                <div className="yt-tv-shorts-controls-rail">
+                <div className="yt-tv-shorts-controls-rail" role="toolbar" aria-label="Short playback controls">
                   <button
                     type="button"
                     className={`yt-tv-shorts-action-btn ${likedVideos.some((v) => v.id === shortsCache[activeShortIdx]?.id) ? "is-liked" : ""}`}
                     onClick={() => toggleLike(shortsCache[activeShortIdx])}
                     title="Like Short"
+                    aria-label={`${likedVideos.some((v) => v.id === shortsCache[activeShortIdx]?.id) ? "Unlike" : "Like"} this Short`}
+                    aria-pressed={likedVideos.some((v) => v.id === shortsCache[activeShortIdx]?.id)}
                   >
                     <Heart
                       size={22}
@@ -2463,6 +2507,7 @@ export default function YouTubeTV() {
                     onClick={handlePrevShort}
                     disabled={activeShortIdx === 0}
                     title="Previous Short"
+                    aria-label="Go to previous Short"
                     style={{ opacity: activeShortIdx === 0 ? 0.35 : 1 }}
                   >
                     <ChevronUp size={24} />
@@ -2475,6 +2520,7 @@ export default function YouTubeTV() {
                     onClick={handleNextShort}
                     disabled={isFetchingUpcomingShorts}
                     title="Next Short"
+                    aria-label="Go to next Short"
                   >
                     <ChevronDown size={24} />
                     <span className="yt-tv-shorts-action-label">Down</span>
@@ -2485,6 +2531,7 @@ export default function YouTubeTV() {
                     className="yt-tv-shorts-action-btn"
                     onClick={() => setActiveNav("Home")}
                     title="Exit Shorts"
+                    aria-label="Exit Shorts and return Home"
                   >
                     <X size={20} />
                     <span className="yt-tv-shorts-action-label">Exit</span>
@@ -2536,6 +2583,7 @@ export default function YouTubeTV() {
                       key={record.id}
                       type="button"
                       className="yt-tv-card"
+                      aria-label={`Watch again ${record.title} by ${record.channelTitle}. Watched for ${record.watchedSeconds} seconds`}
                       onClick={() =>
                         playVideo({
                           id: record.id,
@@ -2625,6 +2673,7 @@ export default function YouTubeTV() {
                     key={video.id}
                     type="button"
                     className="yt-tv-card"
+                    aria-label={`Watch liked video ${video.title} by ${video.channelTitle}`}
                     onClick={() => playVideo(video, likedVideos)}
                   >
                     <div
@@ -2702,14 +2751,14 @@ export default function YouTubeTV() {
               const longVideos = homeFeed.filter((v) => !v.isShort && (v.durationSeconds === undefined || v.durationSeconds >= 60));
               const availableShorts = shortsFeed.length > 0 ? shortsFeed : homeFeed.filter((v) => v.isShort || (v.durationSeconds !== undefined && v.durationSeconds < 60));
 
-              // Split long videos into sets of 6
+              // Split long videos into four-card rows
               const chunks: YtVideo[][] = [];
-              for (let i = 0; i < longVideos.length; i += 6) {
-                chunks.push(longVideos.slice(i, i + 6));
+              for (let i = 0; i < longVideos.length; i += 4) {
+                chunks.push(longVideos.slice(i, i + 4));
               }
 
               if (chunks.length === 0 && longVideos.length === 0 && homeFeed.length > 0) {
-                chunks.push(homeFeed.slice(0, 6));
+                chunks.push(homeFeed.slice(0, 4));
               }
 
               // Honest empty state: never render a silently blank section again
@@ -2736,7 +2785,6 @@ export default function YouTubeTV() {
 
                     return (
                       <React.Fragment key={"feed-chunk-group-" + chunkIdx}>
-                        {/* 6 Regular Long Videos Grid (v,v,v v,v,v) */}
                         <div className="yt-tv-card-row">
                           {chunk.map((video, vIdx) => {
                             const isShortDuration = video.isShort || (video.durationSeconds !== undefined && video.durationSeconds < 60);
@@ -2745,6 +2793,7 @@ export default function YouTubeTV() {
                                 key={video.id + "-chunk-" + chunkIdx + "-" + vIdx}
                                 type="button"
                                 className="yt-tv-card"
+                                aria-label={`Watch ${video.title} by ${video.channelTitle}${video.isLive ? ", live now" : video.duration ? `, ${video.duration}` : ""}`}
                                 onClick={() => playVideo(video, longVideos)}
                               >
                                 <div
@@ -2835,6 +2884,7 @@ export default function YouTubeTV() {
                                   key={short.id + "-portrait-" + chunkIdx + "-" + sIdx}
                                   type="button"
                                   className="yt-tv-portrait-short-card"
+                                  aria-label={`Play Short: ${short.title} by ${short.channelTitle}`}
                                   onClick={() => {
                                     // Start Shorts experience at this short
                                     setShortsCache([short, ...availableShorts.filter((s) => s.id !== short.id).slice(0, 4)]);
@@ -2876,6 +2926,8 @@ export default function YouTubeTV() {
             <button
               type="button"
               className="yt-tv-load-more"
+              aria-label={isLoadingMore ? "Loading 20 more videos" : "Load 20 more videos"}
+              aria-busy={isLoadingMore}
               onClick={loadMoreFeed}
               disabled={isLoadingMore}
             >
@@ -2904,7 +2956,15 @@ export default function YouTubeTV() {
         <>
           {isMiniplayer ? (
             /* Floating Picture-in-Picture Miniplayer (Bottom-Right) */
-            <div className="yt-tv-miniplayer">
+            <div
+              className="yt-tv-miniplayer"
+              style={{
+                bottom: "2.4%",
+                right: "2.8%",
+                width: "18%",
+                height: "20%"
+              }}
+            >
               <div className="yt-tv-miniplayer-hud">
                 <div
                   style={{
@@ -2964,9 +3024,15 @@ export default function YouTubeTV() {
           ) : (
             /* Full-Bleed In-App TV Video Player Modal */
             <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Video player: ${playingVideo.title}`}
               style={{
                 position: "fixed",
-                inset: 0,
+                top: 0,
+                left: 0,
+                 width: "100%",
+                 height: "100%",
                 zIndex: 9999,
                 backgroundColor: "#000",
                 display: "flex",
@@ -2980,7 +3046,7 @@ export default function YouTubeTV() {
                   className="yt-tv-ctrl-btn"
                   onClick={() => setShowControls(true)}
                   style={{
-                    position: "fixed",
+                    position: "absolute",
                     top: "18px",
                     right: "24px",
                     zIndex: 10000,
@@ -3126,6 +3192,8 @@ export default function YouTubeTV() {
               {/* Elevated TV Playback Controls Bar (Always clearly elevated at bottom: 88px, completely clear of native 0-48px bar) */}
               <div
                 className="yt-tv-player-bar-elevated"
+                role="toolbar"
+                aria-label="Video playback controls"
                 style={{
                   opacity: showControls ? 1 : 0,
                   pointerEvents: showControls ? "auto" : "none",

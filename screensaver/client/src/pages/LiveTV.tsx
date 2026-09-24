@@ -762,6 +762,18 @@ export default function LiveTV() {
   }, [current, currentId, channels.length, premiumId, foreverId, playing]);
 
   const stepChannel = (dir: 1 | -1) => {
+    if (premiumId) {
+      const idx = Math.max(0, premium.findIndex((p) => p.channelId === premiumId));
+      const next = premium[(idx + dir + premium.length) % premium.length];
+      if (next) playPremium(next);
+      return;
+    }
+    if (foreverId) {
+      const idx = Math.max(0, FOREVER_SEEDS.findIndex((s) => s.name === foreverTitle));
+      const next = FOREVER_SEEDS[(idx + dir + FOREVER_SEEDS.length) % FOREVER_SEEDS.length];
+      if (next) playForever(next);
+      return;
+    }
     if (channels.length === 0) return;
     let idx = channels.findIndex((c) => c.id === currentId);
     if (idx < 0) idx = dir === 1 ? -1 : 0;
@@ -1025,10 +1037,10 @@ export default function LiveTV() {
     const meta = STATUS_META[status];
     const isFavorite = favoriteIds.includes(channel.id);
     return (
-      <div key={channel.id} className={`glass-channel-card${channel.id === currentId ? " is-active" : ""}`} role="button" tabIndex={0} onClick={() => { playOrSkip(channel); keepMenuOpen(); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); playOrSkip(channel); keepMenuOpen(); } }}>
+      <div key={channel.id} className={`glass-channel-card${channel.id === currentId ? " is-active" : ""}`} role="button" aria-label={`Play ${channel.name}, ${channel.category}, ${lang === "hin" ? "Hindi" : "English"}`} aria-current={channel.id === currentId ? "true" : undefined} tabIndex={0} onClick={() => { playOrSkip(channel); keepMenuOpen(); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); playOrSkip(channel); keepMenuOpen(); } }}>
         <span className="glass-channel-logo" style={{ position: "relative" }}>{(channel.name || "?")[0].toUpperCase()}{channel.logo ? <img src={channel.logo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(event) => { (event.currentTarget as HTMLImageElement).style.display = "none"; }} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", borderRadius: "inherit" }} /> : null}</span>
         <span className="glass-channel-main"><b>{channel.name}</b><small>{channel.category} · {lang === "hin" ? "Hindi" : "English"}</small><em><i style={{ background: meta.color }} />{meta.label}</em></span>
-        <span className="glass-channel-actions"><span>{channel.geoMarked ? "G" : "HD"}</span><button type="button" aria-label={isFavorite ? "Remove favourite" : "Add favourite"} onClick={(event) => { event.stopPropagation(); toggleFavorite(channel.id); }}>{isFavorite ? "★" : "☆"}</button></span>
+        <span className="glass-channel-actions"><span>{channel.geoMarked ? "G" : "HD"}</span><button type="button" aria-label={isFavorite ? `Remove ${channel.name} from favourites` : `Add ${channel.name} to favourites`} aria-pressed={isFavorite} onClick={(event) => { event.stopPropagation(); toggleFavorite(channel.id); }}>{isFavorite ? "★" : "☆"}</button></span>
       </div>
     );
   };
@@ -1037,10 +1049,10 @@ export default function LiveTV() {
     const favId = favIdForPremium(p.channelId);
     const isFav = favoriteIds.includes(favId);
     return (
-    <div key={`yt-premium-${p.channelId}`} className={`glass-channel-card${p.channelId === premiumId ? " is-active" : ""}`} role="button" tabIndex={0} onClick={() => { playPremium(p); keepMenuOpen(); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); playPremium(p); keepMenuOpen(); } }}>
+    <div key={`yt-premium-${p.channelId}`} className={`glass-channel-card${p.channelId === premiumId ? " is-active" : ""}`} role="button" aria-label={`Play ${p.name} live channel`} aria-current={p.channelId === premiumId ? "true" : undefined} tabIndex={0} onClick={() => { playPremium(p); keepMenuOpen(); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); playPremium(p); keepMenuOpen(); } }}>
       <span className="glass-channel-logo" style={{ position: "relative" }}>{(p.name || "?")[0].toUpperCase()}<img src={p.logo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(event) => { const img = event.currentTarget as HTMLImageElement; img.onerror = null; img.src = `https://i.ytimg.com/vi/${p.videoId}/hqdefault.jpg`; }} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", borderRadius: "inherit" }} /></span>
       <span className="glass-channel-main"><b>{p.name}</b><small>YouTube · {p.caption}</small><em><i style={{ background: "#e62117" }} />LIVE · 24/7</em></span>
-      <span className="glass-channel-actions"><span>HD</span><button type="button" aria-label={isFav ? "Remove favourite" : "Add favourite"} onClick={(event) => { event.stopPropagation(); toggleFavorite(favId); }}>{isFav ? "★" : "☆"}</button></span>
+      <span className="glass-channel-actions"><span>HD</span><button type="button" aria-label={isFav ? `Remove ${p.name} from favourites` : `Add ${p.name} to favourites`} aria-pressed={isFav} onClick={(event) => { event.stopPropagation(); toggleFavorite(favId); }}>{isFav ? "★" : "☆"}</button></span>
     </div>
     );
   };
@@ -1050,26 +1062,26 @@ export default function LiveTV() {
     const favId = favIdForSeed(s.name);
     const isFav = favoriteIds.includes(favId);
     return (
-    <div key={`yt-seed-${s.name}`} className={`glass-channel-card${foreverTitle === s.name && foreverId ? " is-active" : ""}`} role="button" tabIndex={0} onClick={() => { playForever(s); keepMenuOpen(); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); playForever(s); keepMenuOpen(); } }}>
+    <div key={`yt-seed-${s.name}`} className={`glass-channel-card${foreverTitle === s.name && foreverId ? " is-active" : ""}`} role="button" aria-label={`Play ${s.name} live channel`} aria-current={foreverTitle === s.name && foreverId ? "true" : undefined} tabIndex={0} onClick={() => { playForever(s); keepMenuOpen(); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); playForever(s); keepMenuOpen(); } }}>
       <span className="glass-channel-logo" style={{ position: "relative" }}>{(s.name || "?")[0].toUpperCase()}{vid ? <img src={`https://i.ytimg.com/vi/${vid}/mqdefault.jpg`} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(event) => { (event.currentTarget as HTMLImageElement).style.display = "none"; }} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", borderRadius: "inherit" }} /> : null}</span>
       <span className="glass-channel-main"><b>{s.name}</b><small>YouTube · {s.category} · Hindi</small><em><i style={{ background: "#e62117" }} />LIVE · 24/7</em></span>
-      <span className="glass-channel-actions"><span>HD</span><button type="button" aria-label={isFav ? "Remove favourite" : "Add favourite"} onClick={(event) => { event.stopPropagation(); toggleFavorite(favId); }}>{isFav ? "★" : "☆"}</button></span>
+      <span className="glass-channel-actions"><span>HD</span><button type="button" aria-label={isFav ? `Remove ${s.name} from favourites` : `Add ${s.name} to favourites`} aria-pressed={isFav} onClick={(event) => { event.stopPropagation(); toggleFavorite(favId); }}>{isFav ? "★" : "☆"}</button></span>
     </div>
     );
   };
 
   return (
     <main className={`glass-tv-app${menuOpen ? " menu-is-open" : " menu-is-hidden"}${settingsOpen ? " settings-is-open" : ""}${reducedMotion ? " reduced-motion" : ""}${highContrast ? " high-contrast" : ""}${largeText ? " large-text" : ""}`} onMouseMove={keepMenuOpen} onTouchStart={keepMenuOpen}>
-      <div className="glass-video-background" ref={stageRef} style={{ background: "#000" }}>
+      <div className="glass-video-background" ref={stageRef} style={{ width: "100%", height: "100%", background: "#000" }}>
         {premiumCurrent ? (
           premiumMode === "video" ? (
-            <div ref={ytWrapRef} key={`p-${premiumCurrent.videoId}-${playerRevision}`} className="yt-player-mount" style={{ width: "100%", height: "100%", background: "#000" }} />
+            <div ref={ytWrapRef} key={`p-${premiumCurrent.videoId}-${playerRevision}`} className="yt-player-mount" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", background: "#000" }} />
           ) : (
-            <iframe key={`pl-${premiumCurrent.channelId}-${playerRevision}`} src={`https://www.youtube.com/embed/live_stream?channel=${premiumCurrent.channelId}&autoplay=1&mute=1&rel=0&modestbranding=1&playsinline=1`} title={premiumCurrent.name} style={{ background: "#000" }} allow="autoplay; encrypted-media; fullscreen" allowFullScreen />
+            <iframe key={`pl-${premiumCurrent.channelId}-${playerRevision}`} src={`https://www.youtube.com/embed/live_stream?channel=${premiumCurrent.channelId}&autoplay=1&mute=1&rel=0&modestbranding=1&playsinline=1`} title={premiumCurrent.name} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", border: 0, objectFit: "cover", background: "#000" }} allow="autoplay; encrypted-media; fullscreen" allowFullScreen />
           )
         ) : foreverId ? (
-          <div ref={ytWrapRef} key={`f-${foreverId}-${playerRevision}`} className="yt-player-mount" style={{ width: "100%", height: "100%", background: "#000" }} />
-        ) : <video ref={videoRef} playsInline autoPlay muted={muted} controls={false} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onError={() => { const el = videoRef.current; if (!el || !el.getAttribute("src") || !currentId) return; markDead(currentId, "stream error"); setPlaying(false); if (!advanceToNextPlayable(currentId)) setPlayerError("Can't play this channel (unreachable). No playable channels left."); }} />}
+          <div ref={ytWrapRef} key={`f-${foreverId}-${playerRevision}`} className="yt-player-mount" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", background: "#000" }} />
+        ) : <video ref={videoRef} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", background: "#000", objectFit: "cover" }} playsInline autoPlay muted={muted} controls={false} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onError={() => { const el = videoRef.current; if (!el || !el.getAttribute("src") || !currentId) return; markDead(currentId, "stream error"); setPlaying(false); if (!advanceToNextPlayable(currentId)) setPlayerError("Can't play this channel (unreachable). No playable channels left."); }} />}
         <div className="glass-video-shade" />
       </div>
 
@@ -1079,22 +1091,22 @@ export default function LiveTV() {
         <div className="glass-nav-spacer" />
         <span className="glass-clock">{new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
         <button type="button" className="glass-round-button glass-hide-with-menu" onClick={() => { setMutedAndApply(!muted); keepMenuOpen(); }} aria-label={muted ? "Unmute" : "Mute"}>{muted ? <VolumeX size={17} /> : <Volume2 size={17} />}</button>
-        {(premiumId || foreverId) && <button type="button" className="glass-round-button glass-hide-with-menu" style={ccOn ? { background: "#fff", color: "#000" } : undefined} onClick={toggleCaptions} aria-label="Captions">CC</button>}
-        <button type="button" className="glass-round-button glass-hide-with-menu" style={casting ? { background: "#fff", color: "#000" } : undefined} onClick={castCurrent} aria-label="Cast">📺</button>
-        <button type="button" className="glass-round-button glass-hide-with-menu" onClick={() => { setSettingsOpen((open) => !open); keepMenuOpen(); }} aria-label="Settings">⚙</button>
+        {(premiumId || foreverId) && <button type="button" className="glass-round-button glass-hide-with-menu" style={ccOn ? { background: "#fff", color: "#000" } : undefined} onClick={toggleCaptions} aria-label={ccOn ? "Turn captions off" : "Turn captions on"} aria-pressed={ccOn}>CC</button>}
+        <button type="button" className="glass-round-button glass-hide-with-menu" style={casting ? { background: "#fff", color: "#000" } : undefined} onClick={castCurrent} aria-label="Cast current channel to a device" aria-pressed={casting}>📺</button>
+        <button type="button" className="glass-round-button glass-hide-with-menu" onClick={() => { setSettingsOpen((open) => !open); keepMenuOpen(); }} aria-label={settingsOpen ? "Close player settings" : "Open player settings"} aria-expanded={settingsOpen}>⚙</button>
       </header>
 
-      <aside className="glass-settings-drawer" aria-label="Settings" aria-hidden={!settingsOpen}>
+      <aside className="glass-settings-drawer" aria-label="Settings" aria-hidden={!settingsOpen} style={{ transform: settingsOpen ? undefined : "translateY(-60px)" }}>
         <div className="glass-settings-head"><div><span className="glass-overline">PLAYER SETTINGS</span><h2>Settings</h2></div><button type="button" className="glass-settings-close" onClick={() => setSettingsOpen(false)} aria-label="Close settings">×</button></div>
         <label className="glass-setting-row"><span><b>Stream quality</b><small>Best pins the top HLS level</small></span><select value={quality} onChange={(event) => setQuality(event.target.value as typeof quality)}><option value="max">Best quality</option><option value="auto">Auto</option><option value="1080p">1080p</option><option value="720p">720p</option><option value="480p">480p</option></select></label>
-        <button type="button" className="glass-setting-row glass-setting-toggle" onClick={() => setReducedMotion((value) => !value)}><span><b>Reduce motion</b><small>Use calmer category transitions</small></span><i className={reducedMotion ? "is-on" : ""} /></button>
-        <button type="button" className="glass-setting-row glass-setting-toggle" onClick={() => setHighContrast((value) => !value)}><span><b>High contrast</b><small>Increase guide and card separation</small></span><i className={highContrast ? "is-on" : ""} /></button>
-        <button type="button" className="glass-setting-row glass-setting-toggle" onClick={() => setLargeText((value) => !value)}><span><b>Larger text</b><small>Improve readability across the guide</small></span><i className={largeText ? "is-on" : ""} /></button>
-        <button type="button" className="glass-setting-row glass-setting-toggle" onClick={() => setHideUnplayableAndSave(!hideUnplayable)}><span><b>Hide unplayable</b><small>Remove failed streams from the guide</small></span><i className={hideUnplayable ? "is-on" : ""} /></button>
+        <button type="button" className="glass-setting-row glass-setting-toggle" aria-pressed={reducedMotion} onClick={() => setReducedMotion((value) => !value)}><span><b>Reduce motion</b><small>Use calmer category transitions</small></span><i className={reducedMotion ? "is-on" : ""} /></button>
+        <button type="button" className="glass-setting-row glass-setting-toggle" aria-pressed={highContrast} onClick={() => setHighContrast((value) => !value)}><span><b>High contrast</b><small>Increase guide and card separation</small></span><i className={highContrast ? "is-on" : ""} /></button>
+        <button type="button" className="glass-setting-row glass-setting-toggle" aria-pressed={largeText} onClick={() => setLargeText((value) => !value)}><span><b>Larger text</b><small>Improve readability across the guide</small></span><i className={largeText ? "is-on" : ""} /></button>
+        <button type="button" className="glass-setting-row glass-setting-toggle" aria-pressed={hideUnplayable} onClick={() => setHideUnplayableAndSave(!hideUnplayable)}><span><b>Hide unplayable</b><small>Remove failed streams from the guide</small></span><i className={hideUnplayable ? "is-on" : ""} /></button>
         <p className="glass-settings-hint">Number keys <b>1–9</b> select channels 1–9. Press <b>0</b> for channel 10.</p>
       </aside>
 
-      <aside className="glass-language-nav">
+      <aside className="glass-language-nav" style={{ transform: menuOpen ? undefined : "translateX(-90px)" }}>
         <button type="button" className="glass-back-home" onClick={() => navigate("/")}>‹ <span>Home</span></button>
         <div className="glass-section-label">LANGUAGES</div>
         {(["hin", "eng"] as TvLang[]).map((language) => <button key={language} type="button" className={`glass-language-item${lang === language ? " is-active" : ""}`} onClick={() => { setLang(language); selectCategory("Favourites"); }}><span className="glass-language-icon">{language === "hin" ? "अ" : "A"}</span><span>{language === "hin" ? "Hindi" : "English"}</span><small>{language === "hin" ? "हिंदी" : "EN"}</small></button>)}
@@ -1103,9 +1115,9 @@ export default function LiveTV() {
         {rails.map((rail) => <button key={rail.cat} type="button" className={`glass-category-item${selectedCategory === rail.cat ? " is-active" : ""}`} onClick={() => selectCategory(rail.cat)}><span>{iconFor(rail.cat)}</span><b>{rail.cat}</b><small>{rail.items.length}</small></button>)}
       </aside>
 
-      <section className="glass-channel-drawer">
+      <section className="glass-channel-drawer" style={{ transform: menuOpen ? undefined : "translateX(-90px)" }}>
         <div className="glass-drawer-head"><div><span className="glass-overline">{q ? "UNIVERSAL SEARCH" : selectedCategory.toUpperCase()}</span><h1>{q ? `${searchResults.length} results` : selectedCategory}</h1></div><button type="button" className="glass-menu-toggle" onClick={() => { setMenuOpen((value) => !value); keepMenuOpen(); }}>{menuOpen ? "Hide" : "Menu"}</button></div>
-        <div className="glass-universal-search"><span>⌕</span><input value={search} onChange={(event) => { setSearch(event.target.value); keepMenuOpen(); }} placeholder="Search every channel, language or category" /><kbd>⌘ K</kbd></div>
+        <div className="glass-universal-search"><span>⌕</span><input aria-label="Search channels by name, language, or category" value={search} onChange={(event) => { setSearch(event.target.value); keepMenuOpen(); }} placeholder="Search every channel, language or category" /><kbd>⌘ K</kbd></div>
         <div key={`${selectedCategory}-${categoryRevision}`} className="glass-channel-list category-swap">
           {!q && selectedCategory !== "Favourites" && ytTopPremium(selectedCategory).map(renderPremiumTopCard)}
           {!q && selectedCategory !== "Favourites" && ytTopSeeds(selectedCategory).map(renderSeedTopCard)}
@@ -1118,7 +1130,7 @@ export default function LiveTV() {
         </div>
       </section>
 
-      <nav className="glass-channel-controls"><button type="button" onClick={() => { stepChannel(-1); keepMenuOpen(); }} aria-label="Previous channel">‹<small>PREV</small></button><button type="button" className="glass-play-button" onClick={() => { const player = ytPlayerRef.current; if (player && (premiumId || foreverId)) { try { if (playing) { player.pauseVideo(); userPausedRef.current = true; } else { player.playVideo(); userPausedRef.current = false; } } catch {} return; } const video = videoRef.current; if (!video) return; if (video.paused) { userPausedRef.current = false; video.play()?.then(() => setPlaying(true)).catch(() => {}); } else { userPausedRef.current = true; video.pause(); setPlaying(false); } }} aria-label={playing ? "Pause" : "Play"}>{playing ? "Ⅱ" : "▶"}</button><button type="button" onClick={() => { stepChannel(1); keepMenuOpen(); }} aria-label="Next channel"><small>NEXT</small>›</button></nav>
+      <nav className="glass-channel-controls" aria-label="Channel and playback controls" style={{ transform: "translateX(50%)" }}><button type="button" onClick={() => { stepChannel(-1); keepMenuOpen(); }} aria-label="Previous channel">‹<small>PREV</small></button><button type="button" className="glass-play-button" onClick={() => { const player = ytPlayerRef.current; if (player && (premiumId || foreverId)) { try { if (playing) { player.pauseVideo(); userPausedRef.current = true; } else { player.playVideo(); userPausedRef.current = false; } } catch {} return; } const video = videoRef.current; if (!video) return; if (video.paused) { userPausedRef.current = false; video.play()?.then(() => setPlaying(true)).catch(() => {}); } else { userPausedRef.current = true; video.pause(); setPlaying(false); } }} aria-label={playing ? "Pause" : "Play"}>{playing ? "Ⅱ" : "▶"}</button><button type="button" onClick={() => { stepChannel(1); keepMenuOpen(); }} aria-label="Next channel"><small>NEXT</small>›</button></nav>
       <div className="glass-footer-hint"><span>← / → <b>switch channel</b></span><span>Space <b>play / pause</b></span><span>{lang === "hin" ? "HINDI" : "ENGLISH"} · {channels.length} CHANNELS</span></div>
       {playerError && <div className="glass-player-error">{playerError}<button type="button" onClick={retryPlayback}>Retry</button>{(premiumCurrent || foreverId) && <a href={premiumCurrent ? `https://www.youtube.com/channel/${premiumCurrent.channelId}/live` : `https://www.youtube.com/watch?v=${foreverId}`} target="_blank" rel="noreferrer" style={{ marginLeft: 2, color: "#fff" }}>Open on YouTube</a>}</div>}
       {listLoading && <div className="glass-loading">Loading {lang === "hin" ? "Hindi" : "English"} channels…</div>}

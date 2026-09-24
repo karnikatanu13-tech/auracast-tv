@@ -1,23 +1,29 @@
 import { ArrowUpRight, Play } from "lucide-react";
-import { type CSSProperties, useEffect, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { navigate } from "../lib/navigate";
 
 const wordmark = ["Y", "O", "U", "T", "U", "B", "E"];
 
 export default function YouTubeSplash() {
   const [entered, setEntered] = useState(false);
+  const enteredRef = useRef(false);
+  const autoEnterTimerRef = useRef<number | null>(null);
+  const navigateTimerRef = useRef<number | null>(null);
 
   const enter = () => {
-    if (entered) return;
+    if (enteredRef.current) return;
+    enteredRef.current = true;
     setEntered(true);
-    // SPA navigation (not location.assign): no document reload, so the
-    // default-fullscreen session survives the splash -> feed move.
-    window.setTimeout(() => navigate("/youtube"), 420);
+    if (autoEnterTimerRef.current !== null) window.clearTimeout(autoEnterTimerRef.current);
+    navigateTimerRef.current = window.setTimeout(() => navigate("/youtube"), 420);
   };
 
   useEffect(() => {
-    const timer = window.setTimeout(enter, 5200);
-    return () => window.clearTimeout(timer);
+    autoEnterTimerRef.current = window.setTimeout(enter, 5200);
+    return () => {
+      if (autoEnterTimerRef.current !== null) window.clearTimeout(autoEnterTimerRef.current);
+      if (navigateTimerRef.current !== null) window.clearTimeout(navigateTimerRef.current);
+    };
   }, []);
 
   return (
@@ -29,7 +35,7 @@ export default function YouTubeSplash() {
         <span className="yt-intro-splash__edition">A new way to watch</span>
       </div>
 
-      <section className="yt-intro-splash__composition" aria-label="YouTube by pranav">
+      <section className="yt-intro-splash__composition" role="region" aria-label="YouTube by Pranav introduction">
         <div className="yt-intro-splash__side-note">PLAY / PAUSE / REPEAT</div>
         <div className="yt-intro-splash__mark-wrap">
           <div className="yt-intro-splash__play-tile">
@@ -47,10 +53,10 @@ export default function YouTubeSplash() {
         <p className="yt-intro-splash__manifesto">Everything you want to watch,<br />in one quiet place.</p>
       </section>
 
-      <div className="yt-intro-splash__bottom">
+      <div className="yt-intro-splash__bottom" aria-label="Enter YouTube TV">
         <span>Press anywhere to enter</span>
         <span className="yt-intro-splash__progress"><i /></span>
-        <button type="button" onClick={(event) => { event.stopPropagation(); enter(); }}>
+        <button type="button" aria-label="Enter YouTube TV" onClick={(event) => { event.stopPropagation(); enter(); }}>
           Enter <ArrowUpRight size={17} />
         </button>
       </div>

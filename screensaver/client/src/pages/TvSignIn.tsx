@@ -1,6 +1,5 @@
 import { CloudSun, Wifi } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { navigate } from "../lib/navigate";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 const localWallpapers: string[] = [
   "/downloads/wlpr/140806234934333.jpeg",
@@ -167,6 +166,11 @@ export default function TvSignIn() {
   wallpapersRef.current = wallpapers;
 
   const isTransitioningRef = useRef<boolean>(false);
+  const slideshowTimerRef = useRef<number | null>(null);
+  const transitionTimerRef = useRef<number | null>(null);
+  const transitionFrameRef = useRef<number | null>(null);
+  const exitTimerRef = useRef<number | null>(null);
+  const isExitingRef = useRef(false);
   const [isSwipingUpExit, setIsSwipingUpExit] = useState(false);
 
   const [clock, setClock] = useState(() => new Date());
@@ -220,39 +224,59 @@ export default function TvSignIn() {
       // Graceful fallback
     }
 
+    if (isExitingRef.current) return;
+
     const currentLayer = activeLayerRef.current;
     if (currentLayer === "A") {
       setLayerB(nextSrc);
-      requestAnimationFrame(() => {
-        setActiveLayer("B");
-        activeLayerRef.current = "B";
-        currentPhotoRef.current = nextSrc;
-        setTimeout(() => {
-          isTransitioningRef.current = false;
-        }, 1800);
-      });
     } else {
       setLayerA(nextSrc);
-      requestAnimationFrame(() => {
-        setActiveLayer("A");
-        activeLayerRef.current = "A";
-        currentPhotoRef.current = nextSrc;
-        setTimeout(() => {
-          isTransitioningRef.current = false;
-        }, 1800);
-      });
     }
+
+    transitionFrameRef.current = window.requestAnimationFrame(() => {
+      transitionFrameRef.current = null;
+      const nextLayer = currentLayer === "A" ? "B" : "A";
+      setActiveLayer(nextLayer);
+      activeLayerRef.current = nextLayer;
+      currentPhotoRef.current = nextSrc;
+      transitionTimerRef.current = window.setTimeout(() => {
+        transitionTimerRef.current = null;
+        isTransitioningRef.current = false;
+      }, 1800);
+    });
   };
 
   // 4. Auto-advance interval
   useEffect(() => {
-    const interval = window.setInterval(transitionToNext, 6000);
-    return () => window.clearInterval(interval);
+    slideshowTimerRef.current = window.setInterval(transitionToNext, 6000);
+    return () => {
+      if (slideshowTimerRef.current !== null) {
+        window.clearInterval(slideshowTimerRef.current);
+        slideshowTimerRef.current = null;
+      }
+    };
   }, []);
 
   // 5. Click anywhere to continue to /next with smooth swipe-up exit animation
-  const handleOpenHome = () => {
-    if (isSwipingUpExit) return;
+  const handleOpenHome = useCallback(() => {
+    if (isExitingRef.current) return;
+    isExitingRef.current = true;
+    if (exitTimerRef.current !== null) {
+      window.clearTimeout(exitTimerRef.current);
+      exitTimerRef.current = null;
+    }
+    if (slideshowTimerRef.current !== null) {
+      window.clearInterval(slideshowTimerRef.current);
+      slideshowTimerRef.current = null;
+    }
+    if (transitionTimerRef.current !== null) {
+      window.clearTimeout(transitionTimerRef.current);
+      transitionTimerRef.current = null;
+    }
+    if (transitionFrameRef.current !== null) {
+      window.cancelAnimationFrame(transitionFrameRef.current);
+      transitionFrameRef.current = null;
+    }
     setIsSwipingUpExit(true);
 
     // If running in TV iframe overlay, notify parent TV application
@@ -264,28 +288,33 @@ export default function TvSignIn() {
 
     // Allow the swipe-up transition to physically glide up before navigating.
     // SPA navigation (no reload) so fullscreen survives the move.
-    setTimeout(() => {
-      navigate("/next");
+    exitTimerRef.current = window.setTimeout(() => {
+      exitTimerRef.current = null;
+      window.history.replaceState(null, "", "/next");
+      window.dispatchEvent(new PopStateEvent("popstate"));
     }, 650);
-  };
+  }, []);
 
-  // 5b. Slideshow stage auto-continues to /next after 15s untouched
   useEffect(() => {
-    const timer = window.setTimeout(() => handleOpenHome(), 15000);
-    return () => window.clearTimeout(timer);
+    return () => {
+      isExitingRef.current = true;
+      if (exitTimerRef.current !== null) window.clearTimeout(exitTimerRef.current);
+      if (transitionTimerRef.current !== null) window.clearTimeout(transitionTimerRef.current);
+      if (transitionFrameRef.current !== null) window.cancelAnimationFrame(transitionFrameRef.current);
+    };
   }, []);
 
   // Keyboard navigation (Enter / Space / Escape opens Home)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (["Space", "Enter", "Escape", "Backspace"].includes(e.code)) {
+      if (["Escape", "Backspace"].includes(e.code)) {
         e.preventDefault();
         handleOpenHome();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  }, [handleOpenHome]);
 
   // 6. Live Clock (Rewa IST)
   useEffect(() => {
@@ -330,7 +359,16 @@ export default function TvSignIn() {
   return (
     <main
       className={`tv-page ambient-page ${isSwipingUpExit ? "page-swiping-up" : ""}`}
+      role="button"
+      tabIndex={0}
+      aria-label="Continue to Auracast"
       onClick={handleOpenHome}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          handleOpenHome();
+        }
+      }}
       style={{ cursor: "pointer" }}
     >
       {/* Permanent Dual-Buffer Wallpaper Layers with Glitch-Free Fade Transition */}
@@ -389,7 +427,7 @@ export default function TvSignIn() {
             <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
             <polyline points="9 22 9 12 15 12 15 22"/>
           </svg>
-          <span>Tap anywhere to continue · {uniqueSeenCount}/{wallpapers.length} discovered</span>
+          <span>Tap, press Enter, or press Escape to exit · {uniqueSeenCount}/{wallpapers.length} discovered</span>
         </div>
       </section>
     </main>

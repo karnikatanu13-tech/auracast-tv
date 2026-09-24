@@ -5,6 +5,8 @@ import { ottOpen } from "../lib/ott";
 import { navigate } from "../lib/navigate";
 import { YOUTUBE_API_KEY, YT_ROW_PAUSED } from "../lib/ytApi";
 
+const HERO_CROSSFADE_MS = 620;
+
 const images = [
   "/manus-storage/aravind-sreekumar-nair-PrDG8d9_C_c-unsplash_f4a84302.jpg",
   "/manus-storage/pexels-danieljschwarz-34335198_49e99c7f.jpg",
@@ -260,7 +262,7 @@ export default function TVHome() {
       setHeroImageIndex(next);
       incomingHeroRef.current = null;
       setIncomingHeroIndex(null);
-    }, 950);
+    }, HERO_CROSSFADE_MS);
     return () => window.clearTimeout(commit);
   }, [selected, heroImageIndex]);
 
@@ -391,8 +393,10 @@ export default function TVHome() {
     if (!id) return;
     try {
       if (id.startsWith("tv-")) {
+        localStorage.removeItem("aura_yt_play_request");
         localStorage.setItem("aura_yt_search_request", JSON.stringify({ q: `${title || id} trailer` }));
       } else {
+        localStorage.removeItem("aura_yt_search_request");
         localStorage.setItem("aura_yt_play_request", JSON.stringify({ id }));
       }
     } catch {}
@@ -407,23 +411,24 @@ export default function TVHome() {
       <header className="tv-nav">
         <div className="tv-nav-brand"><span className="tv-nav-orb"><Wifi size={17} /></span><b>pranav</b></div>
         <nav className="tv-nav-links" aria-label="Streaming navigation">
-          {[{ label: "Home", icon: Home }, { label: "Live TV", icon: Tv }, { label: "Movies", icon: Play }, { label: "My List", icon: Plus }].map(({ label, icon: Icon }) => <button key={label} className={nav === label ? "is-active" : ""} type="button" onClick={() => { if (label === "Live TV") { navigate("/livetv"); return; } setNav(label); playCue("menu"); }}><Icon size={15} />{label}</button>)}
+          {[{ label: "Home", icon: Home }, { label: "Live TV", icon: Tv }, { label: "Movies", icon: Play }, { label: "My List", icon: Plus }].map(({ label, icon: Icon }) => <button key={label} className={nav === label ? "is-active" : ""} type="button" aria-label={label === "Home" ? "Go to Home" : label === "Live TV" ? "Open Live TV" : label === "Movies" ? "Browse Movies" : "Open My List"} aria-current={nav === label ? "page" : undefined} onClick={() => { if (label === "Live TV") { navigate("/livetv"); return; } setNav(label); playCue("menu"); }}><Icon size={15} aria-hidden="true" />{label}</button>)}
         </nav>
         <div className="tv-nav-actions">
-          <button className={searchOpen ? "is-active" : ""} type="button" onClick={() => setSearchOpen((open) => !open)} aria-label="Search"><Search size={18} /></button>
-          <button type="button" onClick={() => showNotice("Notifications are up to date")} aria-label="Notifications"><Bell size={18} /></button>
-          <button className="tv-avatar" type="button" onClick={() => showNotice("Profile menu")} aria-label="Profile"><CircleUserRound size={20} /></button>
+          <button className={searchOpen ? "is-active" : ""} type="button" onClick={() => setSearchOpen((open) => !open)} aria-label={searchOpen ? "Close search" : "Search titles, genres, and people"} aria-expanded={searchOpen} aria-controls="tv-search"><Search size={18} aria-hidden="true" /></button>
+          <button type="button" onClick={() => showNotice("Notifications are up to date")} aria-label="View notifications"><Bell size={18} aria-hidden="true" /></button>
+          <button className="tv-avatar" type="button" onClick={() => showNotice("Profile menu")} aria-label="Open profile menu"><CircleUserRound size={20} aria-hidden="true" /></button>
         </div>
       </header>
-      {searchOpen && <div className="tv-search-popover"><Search size={16} /><input autoFocus placeholder="Search titles, genres, people" onKeyDown={(event) => { if (event.key === "Enter") showNotice(`Searching for ${event.currentTarget.value || "something great"}`); }} /></div>}
+      {searchOpen && <div id="tv-search" className="tv-search-popover" role="search"><Search size={16} aria-hidden="true" /><input autoFocus aria-label="Search titles, genres, and people" placeholder="Search titles, genres, people" onKeyDown={(event) => { if (event.key === "Enter") showNotice(`Searching for ${event.currentTarget.value || "something great"}`); }} /></div>}
       <section className="tv-hero">
         {(() => {
-          const slide = heroSlides.length > 0 ? heroSlides[selected % heroSlides.length] : null;
+          const visibleIndex = (incomingHeroIndex ?? heroImageIndex) % bgSources.length;
+          const slide = heroSlides.length > 0 ? heroSlides[visibleIndex] : null;
           return (
-        <div key={selected} className={`tv-hero-copy tv-direction-${heroDirection}`}>
+        <div key={visibleIndex} className={`tv-hero-copy tv-direction-${heroDirection}`}>
           <span className="tv-hero-kicker"><span className="tv-live-dot" /> {slide ? slide.tag || `Top 10 Spotlight · ${slide.channelTitle}` : "Featured tonight"}</span>
           <h1>{(() => {
-            const full = slide ? slide.title : selected === 0 ? "The Last\nHorizon" : selected === 1 ? "Night\nDrive" : "Open\nWater";
+            const full = slide ? slide.title : visibleIndex === 0 ? "The Last\nHorizon" : visibleIndex === 1 ? "Night\nDrive" : "Open\nWater";
             const ci = full.indexOf(":");
             if (ci <= 0) return full;
             return (
@@ -437,8 +442,8 @@ export default function TVHome() {
             );
           })()}</h1>
           <div className="tv-meta">{slide && slide.meta ? (<><span className="tv-meta-pill">{slide.channelTitle}</span><span>{slide.meta}</span></>) : (<><span>16+</span><span>2026</span><span>2h 08m</span><span className="tv-meta-pill">Dolby Vision</span><span className="tv-stars">★★★★★</span></>)}</div>
-          <p>{slide ? `One of India's most-watched shows — streaming now on ${slide.channelTitle}.` : descriptions[selected % descriptions.length]}</p>
-          <div className="tv-hero-actions"><button className="tv-primary" type="button" onClick={() => { if (slide) playOnYouTube(slide.id, slide.title); else showNotice("Starting playback"); }}><Play size={16} fill="currentColor" /> Play now</button><button className="tv-secondary" type="button" onClick={() => showNotice("Added to My List")}><Plus size={17} /> My list</button></div>
+          <p>{slide ? `One of India's most-watched shows — streaming now on ${slide.channelTitle}.` : descriptions[visibleIndex % descriptions.length]}</p>
+          <div className="tv-hero-actions"><button className="tv-primary" type="button" aria-label={slide ? `Play or find ${slide.title}` : "Play featured title"} onClick={() => { if (slide) playOnYouTube(slide.id, slide.title); else showNotice("Starting playback"); }}><Play size={16} fill="currentColor" aria-hidden="true" /> Play now</button><button className="tv-secondary" type="button" aria-label={slide ? `Add ${slide.title} to My List` : "Add featured title to My List"} onClick={() => showNotice("Added to My List")}><Plus size={17} aria-hidden="true" /> My list</button></div>
         </div>
           );
         })()}
@@ -446,7 +451,7 @@ export default function TVHome() {
       </section>
       <section className="tv-platforms" aria-label="Streaming services">
         <div className="tv-platforms-head"><div><span className="tv-section-overline">Your services</span><h2>Watch from anywhere</h2></div><span className="tv-platforms-hint">Select a service</span></div>
-        <div className="tv-platform-grid">{platforms.map((platform) => <button key={platform.name} type="button" className={`tv-platform-tile ${platform.className}`} onClick={() => {
+        <div className="tv-platform-grid">{platforms.map((platform) => <button key={platform.name} type="button" className={`tv-platform-tile ${platform.className}`} aria-label={`Open ${platform.name}. ${platform.caption}`} onClick={() => {
           if (platform.className === "platform-youtube") {
             navigate("/youtube-splash");
             return;
@@ -478,7 +483,7 @@ export default function TVHome() {
                 const pct = dur > 0 ? Math.min(100, Math.round((record.watchedSeconds / dur) * 100)) : 0;
                 const left = dur > 0 ? Math.max(0, dur - record.watchedSeconds) : 0;
                 return (
-                  <button key={record.id} className="tv-content-card" type="button" onClick={() => resumeOnYouTube(record)}>
+                  <button key={record.id} className="tv-content-card" type="button" aria-label={`Resume ${record.title} from ${record.channelTitle}${record.isLive ? ", live" : left > 0 ? `, ${formatLeft(left)} remaining` : ""}`} onClick={() => resumeOnYouTube(record)}>
                     <div className="tv-card-image" style={{ backgroundImage: `url("${record.thumbnail}")` }}>
                       <span className="tv-card-play"><Play size={14} fill="currentColor" /></span>
                       {record.isLive ? (
@@ -520,13 +525,13 @@ export default function TVHome() {
             <p style={{ color: "rgba(255,255,255,0.55)", padding: "8px 0 20px" }}>{row.note}</p>
           ) : (
           <div className="tv-card-row">
-            {row.items.map((item) => <button key={item.id} className="tv-content-card" type="button" onClick={() => playOnYouTube(item.id, item.title)}><div className="tv-card-image" style={{ backgroundImage: `url("${item.thumbnail}")` }}><span className="tv-card-play"><Play size={14} fill="currentColor" /></span>{typeof item.rank === "number" ? <span style={{ position: "absolute", top: 8, right: 8, zIndex: 2, background: "rgba(0,0,0,.75)", border: "1px solid rgba(255,255,255,.35)", color: "#fff", borderRadius: 4, padding: "2px 7px", fontSize: 11, fontWeight: 800 }}>#{item.rank}</span> : null}{item.isLive ? <span style={{ position: "absolute", top: 8, left: 8, zIndex: 2, background: "#e62117", color: "#fff", borderRadius: 4, padding: "2px 7px", fontSize: 10, fontWeight: 800, letterSpacing: 1 }}>LIVE</span> : null}</div><strong>{item.title}</strong><span>{item.channelTitle}{item.meta ? ` · ${item.meta}` : ""}</span></button>)}
+            {row.items.map((item) => <button key={item.id} className="tv-content-card" type="button" aria-label={`Play or find ${item.title} on YouTube${item.channelTitle ? `, from ${item.channelTitle}` : ""}`} onClick={() => playOnYouTube(item.id, item.title)}><div className="tv-card-image" style={{ height: "auto" }}><img src={item.thumbnail} alt="" style={{ display: "block", width: "100%", height: "auto" }} /><span className="tv-card-play"><Play size={14} fill="currentColor" aria-hidden="true" /></span>{typeof item.rank === "number" ? <span style={{ position: "absolute", top: 8, right: 8, zIndex: 2, background: "rgba(0,0,0,.75)", border: "1px solid rgba(255,255,255,.35)", color: "#fff", borderRadius: 4, padding: "2px 7px", fontSize: 11, fontWeight: 800 }}>#{item.rank}</span> : null}{item.isLive ? <span style={{ position: "absolute", top: 8, left: 8, zIndex: 2, background: "#e62117", color: "#fff", borderRadius: 4, padding: "2px 7px", fontSize: 10, fontWeight: 800, letterSpacing: 1 }}>LIVE</span> : null}</div><strong>{item.title}</strong><span>{item.channelTitle}{item.meta ? ` · ${item.meta}` : ""}</span></button>)}
           </div>
           )}
         </div>)}
       </section>
       <footer className="tv-home-footer"><span><Wifi size={13} /> Living Room TV</span><span><Clock3 size={13} /> {now}</span><span><Settings size={13} /> Settings</span></footer>
-      {notice && <div className="tv-toast"><CheckMark />{notice}</div>}
+      {notice && <div className="tv-toast" role="status" aria-live="polite"><CheckMark />{notice}</div>}
     </main>
   );
 }

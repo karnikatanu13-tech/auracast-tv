@@ -815,7 +815,7 @@ export default function Cinema() {
   const src = files[qualityIndex]?.url || "";
 
   return (
-    <main className={`glass-tv-app menu-is-open`} onMouseMove={keepMenuOpen} onTouchStart={keepMenuOpen} style={{ overflowY: mode === "watch" ? "hidden" : "auto" }}>
+    <main className={`glass-tv-app menu-is-open`} onMouseMove={keepMenuOpen} onTouchStart={keepMenuOpen} style={{ overflowX: "hidden", overflowY: mode === "watch" ? "hidden" : "auto" }}>
       <div className="cs-page">
         <header className="glass-top-nav" style={{ position: "sticky" }}>
           <button type="button" className="glass-round-button" onClick={() => navigate("/next")} aria-label="Home">‹</button>
@@ -835,6 +835,7 @@ export default function Cinema() {
                 onKeyDown={(e) => {
                   if (e.key === "Enter") runSearch(query);
                 }}
+                aria-label="Search movies, series, and YouTube"
                 placeholder="Search movies, series, YouTube"
               />
               <button type="button" className="glass-menu-toggle" style={{ borderRadius: 6, padding: "6px 12px", fontSize: 11 }} onClick={() => runSearch(query)}>Search</button>
@@ -861,7 +862,7 @@ export default function Cinema() {
                       <img src={b.poster} alt={b.title} loading="lazy" referrerPolicy="no-referrer" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
                       <b>{b.title}</b>
                       <small>{b.year || "Classic"}</small>
-                      <button type="button" className="cs-remove" aria-label="Remove" onClick={(e) => { e.stopPropagation(); toggleBookmark(b); }}>×</button>
+                      <button type="button" className="cs-remove" aria-label={`Remove ${b.title} from My List`} onClick={(e) => { e.stopPropagation(); toggleBookmark(b); }}>×</button>
                     </div>
                   ))}
                 </div>
@@ -888,7 +889,7 @@ export default function Cinema() {
                       <div className="cs-progress"><i style={{ width: `${Math.min(100, (c.time / Math.max(1, c.duration)) * 100)}%` }} /></div>
                       <b>{c.title}</b>
                       <small>Resume {Math.floor(c.time / 60)}:{String(Math.floor(c.time % 60)).padStart(2, "0")}</small>
-                      <button type="button" className="cs-remove" aria-label="Remove" onClick={(e) => { e.stopPropagation(); removeContinueEntry(c.id); setContinueList(loadContinueWatching()); }}>×</button>
+                      <button type="button" className="cs-remove" aria-label={`Remove ${c.title} from Continue watching`} onClick={(e) => { e.stopPropagation(); removeContinueEntry(c.id); setContinueList(loadContinueWatching()); }}>×</button>
                     </div>
                   ))}
                 </div>
@@ -907,7 +908,7 @@ export default function Cinema() {
                       <img src={w.poster} alt={w.title} loading="lazy" referrerPolicy="no-referrer" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
                       <b>{w.title}</b>
                       <small>✓ {w.year || "Classic"}</small>
-                      <button type="button" className="cs-remove" aria-label="Remove" onClick={(e) => { e.stopPropagation(); removeWatched(w.id); setWatched(loadWatched()); }}>×</button>
+                      <button type="button" className="cs-remove" aria-label={`Remove ${w.title} from Watched`} onClick={(e) => { e.stopPropagation(); removeWatched(w.id); setWatched(loadWatched()); }}>×</button>
                     </div>
                   ))}
                 </div>
@@ -926,7 +927,7 @@ export default function Cinema() {
                       <span className="cs-badge">Offline</span>
                       <b>{o.title}</b>
                       <small>{o.label} · {(o.bytes / 1024 / 1024).toFixed(0)} MB</small>
-                      <button type="button" className="cs-remove" aria-label="Remove" onClick={(e) => { e.stopPropagation(); idbDelete(o.id).then(() => { setOffline(loadOffline()); estimateOfflineUsage().then(setUsage).catch(() => {}); }); }}>×</button>
+                      <button type="button" className="cs-remove" aria-label={`Delete offline download ${o.title}`} onClick={(e) => { e.stopPropagation(); idbDelete(o.id).then(() => { setOffline(loadOffline()); estimateOfflineUsage().then(setUsage).catch(() => {}); }); }}>×</button>
                     </div>
                   ))}
                 </div>
@@ -1084,8 +1085,8 @@ export default function Cinema() {
                     📱 CloudStream
                   </button>
                   <button type="button" className="tv-secondary" onClick={() => item && toggleBookmark(item)}>{item && bookmarks.some((b) => b.id === item.id) ? "★ In My List" : "☆ My List"}</button>
-                  <button type="button" className="tv-secondary" disabled={files.length === 0 || downloading !== ""} onClick={() => downloadFile(files[qualityIndex]?.url || "", files[qualityIndex]?.label || "video")}>{downloading ? `Saving ${downloading}…` : `⬇ ${files[qualityIndex]?.label || "Download"}`}</button>
-                  <button type="button" className="tv-secondary" disabled={files.length === 0 || dlProgress !== null} onClick={saveOffline}>{dlProgress ? `Saving ${dlProgress.pct}%` : "💾 Offline"}</button>
+                  <button type="button" className="tv-secondary" aria-label={`Download ${files[qualityIndex]?.label || "video"}`} disabled={files.length === 0 || downloading !== ""} onClick={() => downloadFile(files[qualityIndex]?.url || "", files[qualityIndex]?.label || "video")}>{downloading ? `Saving ${downloading}…` : `⬇ ${files[qualityIndex]?.label || "Download"}`}</button>
+                  <button type="button" className="tv-secondary" aria-label="Save video for offline viewing" disabled={files.length === 0 || dlProgress !== null} onClick={saveOffline}>{dlProgress ? `Saving ${dlProgress.pct}%` : "💾 Offline"}</button>
                   <button type="button" className="tv-secondary" onClick={() => { setMode("browse"); keepMenuOpen(); }}>Back</button>
                 </div>
               </div>
@@ -1164,7 +1165,7 @@ export default function Cinema() {
         )}
 
         {mode === "watch" && (
-          <section className={`cs-watch${menuOpen ? " menu-is-open" : " menu-is-hidden"}`}>
+          <section className={`cs-watch${menuOpen ? " menu-is-open" : " menu-is-hidden"}`} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", overflow: "hidden", background: "#000" }}>
             <div className="glass-video-background" style={{ background: "#000" }}>
               {embedSrc ? (
                 <iframe key={embedSrc.url} src={embedSrc.url} title={embedSrc.title} style={{ width: "100%", height: "100%", border: 0, background: "#000" }} allow="autoplay; encrypted-media; fullscreen" allowFullScreen />
@@ -1311,7 +1312,8 @@ export default function Cinema() {
                     Open
                   </button>
                   {r.at > 0 && (
-                    <button type="button" className="cs-toggle" onClick={() => { removeCustomRepo(r.url); setCustomRepos(loadCustomRepos()); }}>Remove</button>
+                    <button type="button" className="cs-toggle"                     aria-label={`Remove repository ${r.name}`}
+                    onClick={() => { removeCustomRepo(r.url); setCustomRepos(loadCustomRepos()); }}>Remove</button>
                   )}
                 </div>
               ))}
@@ -1320,6 +1322,7 @@ export default function Cinema() {
                   value={repoUrl}
                   onChange={(e) => setRepoUrl(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") addRepo(); }}
+                  aria-label="Repository JSON URL"
                   placeholder="Paste repo.json URL to install…"
                   style={{ flex: 1, padding: "8px 12px", border: "1px solid rgba(255,255,255,.25)", borderRadius: 8, color: "#fff", background: "rgba(255,255,255,.06)", fontSize: 12 }}
                 />
@@ -1367,7 +1370,7 @@ export default function Cinema() {
           </section>
         )}
 
-        {notice && <div className="glass-player-error" style={{ position: "fixed" }}>{notice}</div>}
+        {notice && <div className="glass-player-error" style={{ position: "absolute", left: "50%", bottom: 26, transform: "translateX(-50%)", width: "min(720px, calc(100% - 44px))", textAlign: "center" }}>{notice}</div>}
       </div>
     </main>
   );
