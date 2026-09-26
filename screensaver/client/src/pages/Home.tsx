@@ -28,8 +28,8 @@ export default function Home({ onGoNext }: HomeProps) {
   };
 
   useEffect(() => {
-    const revealTimer = window.setTimeout(() => setComplete(true), 3000);
-    const autoExitTimer = window.setTimeout(handleNext, 5000);
+    const revealTimer = window.setTimeout(() => setComplete(true), 1200);
+    const autoExitTimer = window.setTimeout(handleNext, 2000);
     return () => {
       window.clearTimeout(revealTimer);
       window.clearTimeout(autoExitTimer);
@@ -42,7 +42,6 @@ export default function Home({ onGoNext }: HomeProps) {
       role="button"
       tabIndex={0}
       aria-label="Pranav splash screen"
-      aria-describedby="splash-exit-hint"
       onClick={handleNext}
       onKeyDown={handleKeyDown}
       style={{ position: "absolute", inset: 0, width: "100%", height: "100%", minHeight: 0, cursor: "pointer", userSelect: "none" }}
@@ -67,27 +66,6 @@ export default function Home({ onGoNext }: HomeProps) {
           </div>
         </div>
       </section>
-      <div
-        style={{
-          position: "absolute",
-          bottom: "32px",
-          left: "50%",
-          transform: "translateX(-50%)",
-          color: "rgba(255,255,255,0.45)",
-          fontSize: "12px",
-          letterSpacing: "0.12em",
-          textTransform: "uppercase",
-          display: "flex",
-          alignItems: "center",
-          gap: "8px",
-          pointerEvents: "none",
-        }}
-      >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <polyline points="18 15 12 9 6 15" />
-        </svg>
-        <span id="splash-exit-hint">Tap anywhere to continue</span>
-      </div>
     </main>
   );
 }

@@ -108,6 +108,45 @@ function saveYtConfig(config) {
   }
 }
 
+// Candidate static roots, in resolution order. Files are only ever served from
+// inside one of these roots, which keeps path traversal from escaping the app.
+const STATIC_ROOTS = [
+  { prefix: '/assets/', base: path.join(ROOT_DIR, 'screensaver', 'dist', 'public', 'assets') },
+  { prefix: '/screensaver/dist/public/', base: path.join(ROOT_DIR, 'screensaver', 'dist', 'public') },
+  { prefix: '/wlpr/', base: path.join(ROOT_DIR, 'downloads', 'wlpr') },
+  { prefix: '/downloads/', base: path.join(ROOT_DIR, 'downloads') },
+  { prefix: '/apps/', base: path.join(ROOT_DIR, 'apps') },
+  { prefix: '/tv/', base: path.join(ROOT_DIR, 'apps', 'tv') },
+  { prefix: '/controller/', base: path.join(ROOT_DIR, 'apps', 'controller') },
+  { prefix: '/shared/', base: path.join(ROOT_DIR, 'shared') },
+  { prefix: '', base: ROOT_DIR }
+];
+
+const APP_SHELL_FILE = path.join(ROOT_DIR, 'screensaver', 'dist', 'public', 'index.html');
+
+/**
+ * Map a URL pathname to a candidate file on disk.
+ * Returns null when the path would escape every static root.
+ */
+function resolveStaticFile(pathname) {
+  for (const { prefix, base } of STATIC_ROOTS) {
+    const candidates = [];
+    const rel = pathname.startsWith(prefix) ? pathname.slice(prefix.length) : pathname;
+    if (!rel) continue;
+    // "rel" and "rel/" both address the file or a directory index beneath it.
+    if (!rel.endsWith('/')) candidates.push(rel);
+    candidates.push(path.posix.join(rel, 'index.html'));
+    for (const rel of candidates) {
+      const resolved = path.resolve(base, rel);
+      if (resolved !== base && !resolved.startsWith(base + path.sep)) continue;
+      try {
+        if (fs.statSync(resolved).isFile()) return resolved;
+      } catch {}
+    }
+  }
+  return null;
+}
+
 function maskApiKey(key) {
   if (!key || key.length < 8) return '';
   return key.slice(0, 6) + '••••••••' + key.slice(-4);
@@ -297,7 +336,14 @@ const server = http.createServer(async (req, res) => {
   // Project flow: splash (/) -> slideshow (/screensaver) -> hub (/next).
   // Default route is the splash page, NOT the TV home (that's /tv or /home).
   let filePath = '';
-  if (pathname === '/' || pathname === '/splash' || pathname === '/splash/') {
+  // Pages the client app renders on its own; always fall through to the app shell
+  // so deep links survive a refresh instead of hitting a plain-text 404.
+  const APP_ROUTES = new Set(['/cinema', '/storage', '/index.html']);
+  const stripSlash = p => (p.length > 1 && p.endsWith('/') ? p.slice(0, -1) : p);
+  const bare = stripSlash(pathname);
+  if (APP_ROUTES.has(pathname) || APP_ROUTES.has(bare) || APP_ROUTES.has(pathname + '/')) {
+    filePath = APP_SHELL_FILE;
+  } else if (pathname === '/' || pathname === '/splash' || pathname === '/splash/') {
     filePath = path.join(ROOT_DIR, 'screensaver', 'dist', 'public', 'index.html');
   } else if (pathname === '/tv' || pathname === '/tv/' || pathname === '/home.html' || pathname === '/home') {
     filePath = path.join(ROOT_DIR, 'apps', 'tv', 'index.html');
@@ -309,38 +355,21 @@ const server = http.createServer(async (req, res) => {
     filePath = path.join(ROOT_DIR, 'sample.html');
   } else if (pathname === '/controller' || pathname === '/controller/') {
     filePath = path.join(ROOT_DIR, 'apps', 'controller', 'index.html');
-  } else if (
-    pathname === '/next' || pathname === '/next/' ||
-    pathname === '/tv-signin' || pathname === '/tv-signin/' ||
-    pathname === '/screensaver' || pathname === '/screensaver/' ||
-    pathname.startsWith('/screensaver/') || pathname.startsWith('/next/')
-  ) {
-    const sub = pathname.replace(/^\/(screensaver|next|tv-signin)/, '');
-    if (sub && fs.existsSync(path.join(ROOT_DIR, 'screensaver', 'dist', 'public', sub))) {
-      filePath = path.join(ROOT_DIR, 'screensaver', 'dist', 'public', sub);
-    } else {
-      filePath = path.join(ROOT_DIR, 'screensaver', 'dist', 'public', 'index.html');
-    }
-  } else if (pathname.startsWith('/assets/')) {
-    filePath = path.join(ROOT_DIR, 'screensaver', 'dist', 'public', pathname);
-  } else if (pathname.startsWith('/wlpr/')) {
-    filePath = path.join(ROOT_DIR, 'downloads', 'wlpr', pathname.replace('/wlpr/', ''));
-  } else if (pathname.startsWith('/downloads/')) {
-    filePath = path.join(ROOT_DIR, pathname);
-  } else if (pathname.startsWith('/shared/')) {
-    filePath = path.join(ROOT_DIR, pathname);
-  } else if (pathname.startsWith('/apps/')) {
-    filePath = path.join(ROOT_DIR, pathname);
-  } else if (pathname.startsWith('/tv/')) {
-    filePath = path.join(ROOT_DIR, 'apps', 'tv', pathname.replace('/tv/', ''));
-  } else if (pathname.startsWith('/controller/')) {
-    filePath = path.join(ROOT_DIR, 'apps', 'controller', pathname.replace('/controller/', ''));
   } else {
-    filePath = path.join(ROOT_DIR, pathname);
+    // Serve a real file when one exists (assets, images, wallpapers, the TV and
+    // controller sub-apps). SPA routes fall back to the app shell so the client
+    // router can decide what to render.
+    filePath = resolveStaticFile(pathname) || APP_SHELL_FILE;
   }
 
   fs.stat(filePath, (err, stats) => {
     if (err || !stats.isFile()) {
+      if (filePath !== APP_SHELL_FILE) {
+        // The app shell is missing from disk; this is a real server fault.
+        res.writeHead(500, { 'Content-Type': 'text/plain' });
+        res.end('500 App shell unavailable: ' + path.relative(ROOT_DIR, APP_SHELL_FILE));
+        return;
+      }
       res.writeHead(404, { 'Content-Type': 'text/plain' });
       res.end('404 Not Found: ' + pathname);
       return;

@@ -5,24 +5,43 @@
 // 2026-09-21: the previous key's *search* quota hit 429 (Live + Shorts
 // both use /search), so rotation is now built in: YOUTUBE_API_KEY is the
 // working key, YOUTUBE_API_KEYS lists fallbacks for ytApiFetch().
-export const YOUTUBE_API_KEY = "AIzaSyAzYaKi9EuCEilolzQfWwr9hu5JRfAcJfQ";
-const YOUTUBE_API_KEYS_FALLBACK = "AIzaSyBTbhX6g1vHrrXxfXvnICet7deUeH2eN98";
+export const YOUTUBE_API_KEY = "AIzaSyBTbhX6g1vHrrXxfXvnICet7deUeH2eN98";
+const YOUTUBE_API_KEYS_FALLBACK = "AIzaSyAzYaKi9EuCEilolzQfWwr9hu5JRfAcJfQ";
 export const YOUTUBE_API_KEYS = [YOUTUBE_API_KEY, YOUTUBE_API_KEYS_FALLBACK];
 
 // Fetch wrapper that rotates keys on quota/rate errors (403/429).
 // Pass a URL built with any of the known keys; the key param is swapped.
+//
+// 2026-09-26: rotation also covers a *rejected key* (400 "API key not valid"
+// on a deleted/rotated key, 401 on an API that refuses keys). YOUTUBE_API_KEY
+// had died that way and 400 was classed as a permanent answer, so every call
+// returned the dead key's error without ever reaching the working fallback.
+// A rejected key gets exactly one more key — not the full retry ladder — or a
+// genuinely malformed query would fan out to every key and burn quota.
 export async function ytApiFetch(input: string, init?: RequestInit): Promise<Response> {
-  let lastRes: Response | null = null;
-  for (const key of YOUTUBE_API_KEYS) {
-    const url = input.replace(/([?&])key=[^&]*/, `$1key=${key}`);
-    if (!/[?&]key=/.test(url)) {
-      lastRes = await fetch(`${url}${url.includes("?") ? "&" : "?"}key=${key}`, init);
-    } else {
-      lastRes = await fetch(url, init);
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    for (let i = 0; i < YOUTUBE_API_KEYS.length; i += 1) {
+      const key = YOUTUBE_API_KEYS[i];
+      try {
+        const url = input.replace(/([?&])key=[^&]*/, `$1key=${key}`);
+        const requestUrl = /[?&]key=/.test(url)
+          ? url
+          : `${url}${url.includes("?") ? "&" : "?"}key=${key}`;
+        const res = await fetch(requestUrl, init);
+        const transient = res.status === 403 || res.status === 408 || res.status === 429 || res.status >= 500;
+        const keyRejected = res.status === 400 || res.status === 401;
+        if (keyRejected && i + 1 < YOUTUBE_API_KEYS.length) continue;
+        if (!transient || attempt === 2) return res;
+      } catch (error) {
+        lastError = error;
+        if (attempt === 2) throw error;
+      }
     }
-    if (lastRes.status !== 403 && lastRes.status !== 429) return lastRes;
+    await new Promise((resolve) => setTimeout(resolve, 250 * 2 ** attempt));
   }
-  return lastRes as Response;
+  if (lastError) throw lastError;
+  throw new Error("YouTube API request failed");
 }
 
 // Central kill-switch for YouTube Data API traffic (quota protection).

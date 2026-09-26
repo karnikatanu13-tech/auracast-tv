@@ -1,8 +1,8 @@
 import { Home, Volume2, VolumeX } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { castMedia, castSupported } from "../lib/cast";
 import { navigate } from "../lib/navigate";
-import { YOUTUBE_API_KEY } from "../lib/ytApi";
+import { isYtApiPaused, ytApiFetch } from "../lib/ytApi";
 import {
   ENG_PLAYLIST_URL,
   HIN_PLAYLIST_URL,
@@ -16,61 +16,250 @@ import {
   saveStatuses
 } from "../lib/m3u";
 
-// ---- Premium 24/7 streams: direct video-ID embeds (verified live,
-// embeddable 2026-09-21) + channel avatar logos. live_stream?channel=
-// embeds show "Video unavailable" when a channel runs multiple concurrent
-// lives, so we never use them — video IDs are the reliable path. ----
+// ---- Premium 24/7 streams: stable channel ids + channel avatar logos. ----
+// Playback no longer starts from a stored video id: every play resolves the
+// channel's CURRENT live video through the Data API (see resolvePremiumLiveId)
+// and only falls back to the stored id when that lookup comes back empty.
+// live_stream?channel= embeds show "Video unavailable" when a channel runs
+// multiple concurrent lives, so they are only the fallback embed — a resolved
+// video id is the reliable path and stays reliable when 24/7 streams rotate.
 interface PremiumChannel {
   name: string;
   caption: string;
   channelId: string;
-  videoId: string;
+  // Last resort only, used when both the API lookup and the channel embed
+  // come up empty. Never the source of truth.
+  fallbackVideoId: string;
   logo: string;
 }
-// Forever-live 24/7 streams across categories. Playback uses direct
-// video IDs (the proven player path); resolved per click, cached 1h.
+// Forever-live 24/7 streams across categories. Playback resolves the current
+// live video from `query`/`match`; `fallbackVideoId` is the same last resort.
 interface ForeverChannel {
   name: string;
   category: string;
   query: string;
   match: string;
+  // Last resort only, used when the API lookup finds nothing live. A 24/7
+  // stream that has been replaced makes this dead, so nothing may depend
+  // on it: resolution runs first.
+  fallbackVideoId: string;
 }
-// Forever-live 24/7 streams across categories. Playback uses direct
-// video IDs (the proven player path). Major TV networks live in PREMIUM
+// Forever-live 24/7 streams across categories. Playback resolves the current
+// live video through the Data API. Major TV networks live in PREMIUM
 // above; seeds cover the rest so no channel appears twice.
 const FOREVER_SEEDS: ForeverChannel[] = [
-  { name: "Sansad TV", category: "News", query: "Sansad TV live", match: "Sansad" },
-  { name: "News24", category: "News", query: "News24 live Hindi", match: "News 24" },
-  { name: "NDTV Profit", category: "News", query: "NDTV Profit live", match: "NDTV Profit" }
+  { name: "Sansad TV", category: "News", query: "Sansad TV live", match: "Sansad", fallbackVideoId: "JO7CTaWAmGk" },
+  { name: "News24", category: "News", query: "News24 live Hindi", match: "News 24", fallbackVideoId: "w_xuR0w8L18" },
+  { name: "NDTV Profit", category: "News", query: "NDTV Profit live", match: "NDTV Profit", fallbackVideoId: "voeHuntCi-I" }
 ];
-const FOREVER_FALLBACK: Record<string, string> = {
-  "Sansad TV": "JO7CTaWAmGk",
-  "News24": "w_xuR0w8L18",
-  "NDTV Profit": "voeHuntCi-I"
-};
-// Premium 24/7 TV networks: direct video-ID embeds (verified live +
-// embeddable, no age restriction 2026-09-21) + channel avatar logos.
-// Aaj Tak / India TV / Zee News / WION / CNN were dropped: their embeds
-// render white/"unavailable" in-browser (India TV's stream is age-gated,
-// the rest block embedding on the live event despite the API flag).
+// Premium 24/7 TV networks: stable channel ids (the API resolves their
+// current live video) + channel avatar logos. Aaj Tak / India TV / Zee News
+// / WION / CNN were dropped: their embeds render white/"unavailable"
+// in-browser (India TV's stream is age-gated, the rest block embedding on
+// the live event despite the API flag).
 const PREMIUM: PremiumChannel[] = [
-  { name: "DD News", caption: "Public broadcaster · 24/7", channelId: "UCKwucPzHZ7zCUIf7If-Wo1g", videoId: "qD6GkaU2lD0", logo: "https://yt3.ggpht.com/boJiw31wL-Q7F24kbNug_a7Jr433SUKG32Qg6Saq9b48bCDj5Zlj2wo9cRx3oZ0vCr3L7A_rgw=s240-c-k-c0x00ffffff-no-rj" },
-  { name: "DD Bharati", caption: "Culture · 24/7", channelId: "UCIAnlTV3O9NYWMI-DwYZaWg", videoId: "wpb77nl38HA", logo: "https://yt3.ggpht.com/zFmvbU_75k6sKT8AmuBMM1odUq6XvKMN7z9OBCg_-7DQe60k_k_-7k6Y47FBrfR_LlUv22ukbA=s240-c-k-c0x00ffffff-no-rj" },
-  { name: "ABP News", caption: "Hindi news · 24/7", channelId: "UCRWFSbif-RFENbBrSiez1DA", videoId: "nyd-xznCpJc", logo: "https://yt3.ggpht.com/cs6p1LSNJDQLhs9abvm8Sc_NT_SG5_6mHQo9ML2CtyIwOcHSDB48W4Apqjrg-LWMXRCXkv4Ai0U=s240-c-k-c0x00ffffff-no-rj" },
-  { name: "Republic TV", caption: "Hindi/English news · 24/7", channelId: "UCwqusr8YDwM-3mEYTDeJHzw", videoId: "kGu0WE66mqc", logo: "https://yt3.ggpht.com/FrAieGazV-tntIEPk5M9HbnKOSaWr1UKGBucScJyiHlLNBNQq4H41yWFGCKUDMptraHC0NP7UvA=s240-c-k-c0x00ffffff-no-rj" },
-  { name: "NDTV India", caption: "Hindi news · 24/7", channelId: "UC9CYT9gSNLevX5ey2_6CK0Q", videoId: "MN8p-Vrn6G0", logo: "https://yt3.ggpht.com/95hhgeU4bzgeSppmif-8A8jveJThMdHMwpx04an-TGYounr7CaViWIOqL4zbT4F0a_Si2bqH=s240-c-k-c0x00ffffff-no-rj" },
-  { name: "Times Now", caption: "English news · 24/7", channelId: "UC6RJ7-PaXg6TIH2BzZfTV7w", videoId: "T4RBDI9oO48", logo: "https://yt3.ggpht.com/tbt86hlboNiJbdDEbSzJAPxcs8f_NGc9PjowG_nv932vS1TM_o1hKpQBQKlhpVDe-wg9NJFWsg=s240-c-k-c0x00ffffff-no-rj" },
-  { name: "TV9 Bharatvarsh", caption: "Hindi news · 24/7", channelId: "UCOutOIcn_oho8pyVN3Ng-Pg", videoId: "nSpwwcHVp80", logo: "https://yt3.ggpht.com/F57JVOMEllFYGTb4-JrupgCdIXyET4r5JbWOcDdyDd8K4HUxadP_fgwqRshQj32Ifjso_8gnqVA=s240-c-k-c0x00ffffff-no-rj" },
-  { name: "News24 Sports", caption: "Live sports · Hindi 24/7", channelId: "UCPckg9pijh0KjJm4X0Xhviw", videoId: "-CrtT6PF18k", logo: "https://yt3.ggpht.com/4_7PIaX8PBWc0xI5_yi8-X9Cm8vJPrH3n9Jqi1zi-tdfEiWRgLmb7pc_7HiBKAptkKoSpE7J=s240-c-k-c0x00ffffff-no-rj" },
-  { name: "Super Why", caption: "WildBrain kids · English 24/7", channelId: "UCbxK6jzYms1iMkU9Kwvl0sA", videoId: "-Ss5bcx4_GI", logo: "https://yt3.ggpht.com/pnoaf-07-5-GViIuVWD3ZxvxcR1-ThCHd_H698ERhXQxz6BpjbLuqMVFcZ8801MNpt_nLbC2CA=s240-c-k-c0x00ffffff-no-rj" },
-  { name: "Ishtar Music", caption: "Non-stop Bollywood · 24/7", channelId: "UCWi_65E_L8tQZ34C6wVAlpQ", videoId: "kSUNvHbcDBk", logo: "https://yt3.ggpht.com/_2stKAroIlWX3mlvvTTtrUhZHkgK9GaIlJNsBTsces6EhFTvFN9Hqt5kNJZW_FHyDBIz3JJA4g=s240-c-k-c0x00ffffff-no-rj" },
-  { name: "Aastha", caption: "Aarti & bhakti · 24/7", channelId: "UCK3KOEZFoYihB_8m6czg1kQ", videoId: "CH-Zuo-u3tc", logo: "https://yt3.ggpht.com/-1pzm5LB6bGQlLE0NhvY04ImYSRdI-NOy6QclAY4lHau6oCVWHuy0WueyVtHSotzFjGpkKk1=s240-c-k-c0x00ffffff-no-rj" },
-  { name: "Hare Krishna TV", caption: "ISKCON live · 24/7", channelId: "UCZ8S3qwowiFztAQBRTawWfA", videoId: "SXALgikY3NM", logo: "https://yt3.ggpht.com/nOjL9QPuOKRkhWEB3AvVWgKsGBPOh8ss3Ey_0Rw1DrjIb3mL5CR22svZZkyI30MdZyPNUdrg=s240-c-k-c0x00ffffff-no-rj" },
-  { name: "Tips Official", caption: "Hindi evergreen · 24/7", channelId: "UCJrDMFOdv1I2k8n9oK_V21w", videoId: "ZQoso0CoB_o", logo: "https://yt3.ggpht.com/zSQrmF-U4JwDv9QalTMOuEEWjGDjM9LvNgahKGGks6WKhe6XEOFf2C4ErQ-1-J9o2wFrHtIw5A=s240-c-k-c0x00ffffff-no-rj" },
-  { name: "T-Series", caption: "Forever Bollywood hits · 24/7", channelId: "UCq-Fj5jknLsUf-MWSy4_brA", videoId: "aIXV_HoK608", logo: "https://yt3.ggpht.com/VunTf0NzCeboiPjbesBdnQuxaF3Lja7UGRbBGQAWRJgMSTj9TTLO3pS1X9qPOJGCNnmPrXeY=s240-c-k-c0x00ffffff-no-rj" },
-  { name: "Bollywood Melodies", caption: "90s love songs · 24/7", channelId: "UC9mHdvaR0msqacTXgdxyCRw", videoId: "eueA1LGhqlk", logo: "https://yt3.ggpht.com/VkskRAqvckhKayJGEiBosFsRKQ4YyhAbrWuD1VKjxdPsHgNnii7IvvHk5-gaybXebq-gC9--Qg=s240-c-k-c0x00ffffff-no-rj" },
-  { name: "Bollywood Gaane", caption: "Sadabahar jukebox · 24/7", channelId: "UCBs6vHPbfJnNBDrgqswRxug", videoId: "s7VpigNCbQE", logo: "https://yt3.ggpht.com/CJ3EwtRjfftuVNUsiWxAYoSB0IjuYuMnCT0aoka5eyrrrD2mJg4UjXXzE5-hWlq6et79lHO9Zg=s240-c-k-c0x00ffffff-no-rj" }
+  { name: "DD News", caption: "Public broadcaster · 24/7", channelId: "UCKwucPzHZ7zCUIf7If-Wo1g", fallbackVideoId: "qD6GkaU2lD0", logo: "https://yt3.ggpht.com/boJiw31wL-Q7F24kbNug_a7Jr433SUKG32Qg6Saq9b48bCDj5Zlj2wo9cRx3oZ0vCr3L7A_rgw=s240-c-k-c0x00ffffff-no-rj" },
+  { name: "DD Bharati", caption: "Culture · 24/7", channelId: "UCIAnlTV3O9NYWMI-DwYZaWg", fallbackVideoId: "wpb77nl38HA", logo: "https://yt3.ggpht.com/zFmvbU_75k6sKT8AmuBMM1odUq6XvKMN7z9OBCg_-7DQe60k_k_-7k6Y47FBrfR_LlUv22ukbA=s240-c-k-c0x00ffffff-no-rj" },
+  { name: "ABP News", caption: "Hindi news · 24/7", channelId: "UCRWFSbif-RFENbBrSiez1DA", fallbackVideoId: "nyd-xznCpJc", logo: "https://yt3.ggpht.com/cs6p1LSNJDQLhs9abvm8Sc_NT_SG5_6mHQo9ML2CtyIwOcHSDB48W4Apqjrg-LWMXRCXkv4Ai0U=s240-c-k-c0x00ffffff-no-rj" },
+  { name: "Republic TV", caption: "Hindi/English news · 24/7", channelId: "UCwqusr8YDwM-3mEYTDeJHzw", fallbackVideoId: "kGu0WE66mqc", logo: "https://yt3.ggpht.com/FrAieGazV-tntIEPk5M9HbnKOSaWr1UKGBucScJyiHlLNBNQq4H41yWFGCKUDMptraHC0NP7UvA=s240-c-k-c0x00ffffff-no-rj" },
+  { name: "NDTV India", caption: "Hindi news · 24/7", channelId: "UC9CYT9gSNLevX5ey2_6CK0Q", fallbackVideoId: "MN8p-Vrn6G0", logo: "https://yt3.ggpht.com/95hhgeU4bzgeSppmif-8A8jveJThMdHMwpx04an-TGYounr7CaViWIOqL4zbT4F0a_Si2bqH=s240-c-k-c0x00ffffff-no-rj" },
+  { name: "Times Now", caption: "English news · 24/7", channelId: "UC6RJ7-PaXg6TIH2BzZfTV7w", fallbackVideoId: "T4RBDI9oO48", logo: "https://yt3.ggpht.com/tbt86hlboNiJbdDEbSzJAPxcs8f_NGc9PjowG_nv932vS1TM_o1hKpQBQKlhpVDe-wg9NJFWsg=s240-c-k-c0x00ffffff-no-rj" },
+  { name: "TV9 Bharatvarsh", caption: "Hindi news · 24/7", channelId: "UCOutOIcn_oho8pyVN3Ng-Pg", fallbackVideoId: "nSpwwcHVp80", logo: "https://yt3.ggpht.com/F57JVOMEllFYGTb4-JrupgCdIXyET4r5JbWOcDdyDd8K4HUxadP_fgwqRshQj32Ifjso_8gnqVA=s240-c-k-c0x00ffffff-no-rj" },
+  { name: "News24 Sports", caption: "Live sports · Hindi 24/7", channelId: "UCPckg9pijh0KjJm4X0Xhviw", fallbackVideoId: "-CrtT6PF18k", logo: "https://yt3.ggpht.com/4_7PIaX8PBWc0xI5_yi8-X9Cm8vJPrH3n9Jqi1zi-tdfEiWRgLmb7pc_7HiBKAptkKoSpE7J=s240-c-k-c0x00ffffff-no-rj" },
+  { name: "Super Why", caption: "WildBrain kids · English 24/7", channelId: "UCbxK6jzYms1iMkU9Kwvl0sA", fallbackVideoId: "-Ss5bcx4_GI", logo: "https://yt3.ggpht.com/pnoaf-07-5-GViIuVWD3ZxvxcR1-ThCHd_H698ERhXQxz6BpjbLuqMVFcZ8801MNpt_nLbC2CA=s240-c-k-c0x00ffffff-no-rj" },
+  { name: "Ishtar Music", caption: "Non-stop Bollywood · 24/7", channelId: "UCWi_65E_L8tQZ34C6wVAlpQ", fallbackVideoId: "kSUNvHbcDBk", logo: "https://yt3.ggpht.com/_2stKAroIlWX3mlvvTTtrUhZHkgK9GaIlJNsBTsces6EhFTvFN9Hqt5kNJZW_FHyDBIz3JJA4g=s240-c-k-c0x00ffffff-no-rj" },
+  { name: "Aastha", caption: "Aarti & bhakti · 24/7", channelId: "UCK3KOEZFoYihB_8m6czg1kQ", fallbackVideoId: "CH-Zuo-u3tc", logo: "https://yt3.ggpht.com/-1pzm5LB6bGQlLE0NhvY04ImYSRdI-NOy6QclAY4lHau6oCVWHuy0WueyVtHSotzFjGpkKk1=s240-c-k-c0x00ffffff-no-rj" },
+  { name: "Hare Krishna TV", caption: "ISKCON live · 24/7", channelId: "UCZ8S3qwowiFztAQBRTawWfA", fallbackVideoId: "SXALgikY3NM", logo: "https://yt3.ggpht.com/nOjL9QPuOKRkhWEB3AvVWgKsGBPOh8ss3Ey_0Rw1DrjIb3mL5CR22svZZkyI30MdZyPNUdrg=s240-c-k-c0x00ffffff-no-rj" },
+  { name: "Tips Official", caption: "Hindi evergreen · 24/7", channelId: "UCJrDMFOdv1I2k8n9oK_V21w", fallbackVideoId: "ZQoso0CoB_o", logo: "https://yt3.ggpht.com/zSQrmF-U4JwDv9QalTMOuEEWjGDjM9LvNgahKGGks6WKhe6XEOFf2C4ErQ-1-J9o2wFrHtIw5A=s240-c-k-c0x00ffffff-no-rj" },
+  { name: "T-Series", caption: "Forever Bollywood hits · 24/7", channelId: "UCq-Fj5jknLsUf-MWSy4_brA", fallbackVideoId: "aIXV_HoK608", logo: "https://yt3.ggpht.com/VunTf0NzCeboiPjbesBdnQuxaF3Lja7UGRbBGQAWRJgMSTj9TTLO3pS1X9qPOJGCNnmPrXeY=s240-c-k-c0x00ffffff-no-rj" },
+  { name: "Bollywood Melodies", caption: "90s love songs · 24/7", channelId: "UC9mHdvaR0msqacTXgdxyCRw", fallbackVideoId: "eueA1LGhqlk", logo: "https://yt3.ggpht.com/VkskRAqvckhKayJGEiBosFsRKQ4YyhAbrWuD1VKjxdPsHgNnii7IvvHk5-gaybXebq-gC9--Qg=s240-c-k-c0x00ffffff-no-rj" },
+  { name: "Bollywood Gaane", caption: "Sadabahar jukebox · 24/7", channelId: "UCBs6vHPbfJnNBDrgqswRxug", fallbackVideoId: "s7VpigNCbQE", logo: "https://yt3.ggpht.com/CJ3EwtRjfftuVNUsiWxAYoSB0IjuYuMnCT0aoka5eyrrrD2mJg4UjXXzE5-hWlq6et79lHO9Zg=s240-c-k-c0x00ffffff-no-rj" }
 ];
+
+// ---------------------------------------------------------------------------
+// Live video resolution (YouTube Data API v3)
+// ---------------------------------------------------------------------------
+// Stored 24/7 video ids go stale the moment a channel replaces its permanent
+// stream, and a stale id is a dead screen — T-Series' stored id is still live
+// today, just no longer the stream the API ranks first. Every play therefore
+// asks for the CURRENT live video first:
+//   Premium — search.list scoped to the stable channelId (eventType=live),
+//            then videos hydration to confirm the candidate is still live
+//            and embeddable.
+//   Seeds   — the existing query/match through the same live search, with the
+//            same hydration.
+// liveBroadcasts.list would be the cheap channel-scoped leg (1 unit vs 100)
+// but it rejects API keys outright — 401 "API keys are not supported by this
+// API. Expected OAuth2 access token" on both configured keys — so it can
+// never be used from this key-only client.
+// Nothing here throws: an unreachable, quota-exhausted or empty answer
+// resolves to null, which the page turns into the channel-ID embed (or the
+// stored last-resort id) instead of a crash or a black screen.
+// A screensaver can sit on this page all day, so the windows are sized in
+// quota, not latency: search is the only leg, so it is re-run rarely. A 24/7
+// stream rotates far slower than that, and Retry always bypasses the cache.
+const LIVE_SEARCH_TTL = 15 * 60_000;
+// "Nothing live" is still an answer, but a short one: an offline row that the
+// user keeps re-selecting must not re-burn the search quota every few seconds.
+// Retry drops the entry, so the escape hatch is always one tap away.
+const LIVE_NEGATIVE_TTL = 5 * 60_000;
+const LIVE_FETCH_TIMEOUT = 6000;
+// Upper bound on the whole resolve (up to three sequential calls), so a hung
+// request falls through to the embed instead of sitting on a black stage.
+const LIVE_RESOLVE_TIMEOUT = 11_000;
+const LIVE_CACHE_MAX = 64;
+
+type LiveEntry = { at: number; ttl: number; value: Promise<string | null> };
+const liveIdCache = new Map<string, LiveEntry>();
+
+// Promise-level cache: repeated plays of the same channel inside the window
+// share one in-flight request instead of racing duplicate lookups. Failures
+// are evicted immediately; null answers are downgraded to the short TTL.
+function cachedLiveId(key: string, ttl: number, load: () => Promise<string | null>): Promise<string | null> {
+  const now = Date.now();
+  const hit = liveIdCache.get(key);
+  if (hit && now - hit.at < hit.ttl) return hit.value;
+  const entry: LiveEntry = { at: now, ttl, value: Promise.resolve(null) };
+  entry.value = load();
+  liveIdCache.set(key, entry);
+  entry.value.then(
+    (id) => {
+      if (id === null && liveIdCache.get(key) === entry) entry.ttl = LIVE_NEGATIVE_TTL;
+    },
+    () => {
+      if (liveIdCache.get(key) === entry) liveIdCache.delete(key);
+    }
+  );
+  if (liveIdCache.size > LIVE_CACHE_MAX) {
+    const stale = Array.from(liveIdCache.entries())
+      .sort((a, b) => a[1].at - b[1].at)
+      .slice(0, liveIdCache.size - LIVE_CACHE_MAX);
+    for (const [k] of stale) {
+      if (k !== key) liveIdCache.delete(k);
+    }
+  }
+  return entry.value;
+}
+
+// Retry drops the cached answer so the next play re-queries the API.
+function dropLiveId(key: string) {
+  liveIdCache.delete(key);
+}
+
+// Every call is time-boxed and swallows its own failure: null means "no
+// usable answer", never an exception the page has to survive.
+async function ytJson<T = any>(url: string): Promise<T | null> {
+  try {
+    const init: RequestInit | undefined =
+      typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+        ? { signal: AbortSignal.timeout(LIVE_FETCH_TIMEOUT) }
+        : undefined;
+    const res = await ytApiFetch(url, init);
+    if (!res.ok) return null;
+    return ((await res.json()) as T) || null;
+  } catch {
+    return null;
+  }
+}
+
+// Case/punctuation-insensitive fold (Latin + Devanagari, the two scripts the
+// guide carries), so "News 24" still matches a channel titled "News24" and
+// "Sansad" still matches "Sansad TV: Live". No /u flag: the project targets
+// pre-ES6 regex semantics, and an empty fold is treated as "no match".
+const foldMatch = (value: string): string => value.toLowerCase().replace(/[^a-z0-9\u0900-\u097F]+/g, "");
+
+interface LiveSearchOpts {
+  rank?: (title: string, channel: string) => number;
+  // Reject the whole result set when no item belongs to the channel — the
+  // caller would rather fall back than play a stranger's live stream.
+  require?: (title: string, channel: string) => boolean;
+}
+
+// search.list is the expensive leg, so it always runs last and always
+// returns ids ordered best-first for the hydration pass.
+async function searchLiveIds(search: URLSearchParams, opts: LiveSearchOpts = {}): Promise<string[]> {
+  const params = new URLSearchParams(search);
+  if (!params.has("part")) params.set("part", "snippet");
+  if (!params.has("type")) params.set("type", "video");
+  if (!params.has("eventType")) params.set("eventType", "live");
+  if (!params.has("maxResults")) params.set("maxResults", "10");
+  if (!params.has("relevanceLanguage")) params.set("relevanceLanguage", "hi");
+  if (!params.has("regionCode")) params.set("regionCode", "IN");
+  const data = await ytJson<any>(`https://www.googleapis.com/youtube/v3/search?${params.toString()}`);
+  if (!data || !Array.isArray(data.items)) return [];
+  const items = data.items
+    .map((item: any) => ({
+      id: item?.id?.videoId as string | undefined,
+      title: String(item?.snippet?.title || ""),
+      channel: String(item?.snippet?.channelTitle || "")
+    }))
+    .filter((item: any) => !!item.id);
+  if (items.length === 0) return [];
+  if (opts.require && !items.some((item: any) => opts.require!(item.title, item.channel))) return [];
+  if (opts.rank) items.sort((a: any, b: any) => opts.rank!(b.title, b.channel) - opts.rank!(a.title, a.channel));
+  return items.map((item: any) => item.id as string);
+}
+
+// Cheap, channel-scoped hydration is what makes a candidate safe to embed:
+// it drops ended streams and broadcasts that block embedding. `strict: false`
+// means the hydration call itself failed — a 500 there must not be read as
+// "offline", or one bad response would blank every channel on the page.
+async function hydrateLive(candidates: string[]): Promise<{ id: string | null; strict: boolean }> {
+  if (candidates.length === 0) return { id: null, strict: true };
+  const params = new URLSearchParams({
+    part: "id,snippet,status,liveStreamingDetails",
+    id: candidates.slice(0, 10).join(",")
+  });
+  const data = await ytJson<any>(`https://www.googleapis.com/youtube/v3/videos?${params.toString()}`);
+  if (!data || !Array.isArray(data.items)) return { id: null, strict: false };
+  const live = new Set<string>();
+  for (const v of data.items) {
+    if (v?.status?.embeddable === false) continue;
+    const details = v?.liveStreamingDetails || {};
+    if (details.actualEndTime) continue;
+    if (v?.snippet?.liveBroadcastContent === "live" || !!details.actualStartTime) live.add(v.id);
+  }
+  return { id: candidates.find((id) => live.has(id)) || null, strict: true };
+}
+
+const resolvePremiumLiveId = (channel: PremiumChannel): Promise<string | null> =>
+  cachedLiveId(`chan:${channel.channelId}`, LIVE_SEARCH_TTL, async () => {
+    if (isYtApiPaused()) return null;
+    // The channelId filter is the stable part: it follows the channel through
+    // any stream change, which is exactly what the stored id cannot do.
+    const candidates = await searchLiveIds(new URLSearchParams({ channelId: channel.channelId, maxResults: "5" }));
+    if (candidates.length === 0) return null;
+    const { id, strict } = await hydrateLive(candidates);
+    if (id) return id;
+    // Hydration ran and rejected every candidate (stream ended, embedding
+    // disabled) — a real offline signal, so the page falls back to the
+    // channel-ID embed rather than burning another search.
+    if (strict) return null;
+    return candidates[0];
+  });
+
+const resolveSeedLiveId = (seed: ForeverChannel): Promise<string | null> =>
+  cachedLiveId(`seed:${seed.name}`, LIVE_SEARCH_TTL, async () => {
+    if (isYtApiPaused()) return null;
+    const needle = foldMatch(seed.match);
+    // A match that folds to nothing cannot identify the channel, and an
+    // empty needle would match every result — fall back instead.
+    if (!needle) return null;
+    const owns = (title: string, channel: string) =>
+      foldMatch(channel).includes(needle) || foldMatch(title).includes(needle);
+    const candidates = await searchLiveIds(new URLSearchParams({ q: seed.query }), {
+      require: owns,
+      // Channel-name hits beat title hits, and both beat a near miss.
+      rank: (title, channel) => (foldMatch(channel).includes(needle) ? 2 : 0) + (foldMatch(title).includes(needle) ? 1 : 0)
+    });
+    if (candidates.length === 0) return null;
+    const { id, strict } = await hydrateLive(candidates);
+    if (id) return id;
+    // Nothing survived hydration (ended, or embedding disabled) — the page
+    // falls back to the stored id rather than playing a stranger's stream.
+    if (strict) return null;
+    return candidates[0];
+  });
 
 declare global {
   interface Window {
@@ -87,6 +276,17 @@ const STATUS_META: Record<ProbeStatus, { color: string; label: string }> = {
 };
 
 const LIST_CACHE_PREFIX = "aura_iptv_list_v2_";
+
+// Channel ids already probed in this browser session. probeChannel reports
+// "untested" for the common outcomes (CORS block, 9s timeout, temporary
+// HTTP) and that is NOT a terminal verdict — so a status-only queue filter
+// re-fetches every one of those channels on the next pass. The prober
+// re-runs whenever the language slice changes, which means every
+// Hindi<->English toggle used to re-fire the whole English list (~2.9k
+// fetches) and every in-app visit back to /tv did the same. Module scope,
+// not a ref, so the ledger survives the unmount/remount that in-app
+// navigation causes.
+const sessionProbed = new Set<string>();
 
 // hin.m3u carries English + regional feeds (Pix, MENA/APAC variants,
 // Cinemalu, Russia/Middle-East editions) — never show them as Hindi.
@@ -115,6 +315,36 @@ export default function LiveTV() {
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState("");
   const [statuses, setStatuses] = useState<Record<string, ProbeStatus>>({});
+  // statusesRef is the authority for probe bookkeeping so the coalesced
+  // write batch, the persist step and the render-time helpers all read the
+  // same map. Kept in lockstep with the `statuses` state by commitStatuses.
+  const statusesRef = useRef<Record<string, ProbeStatus>>({});
+  const commitStatuses = (next: Record<string, ProbeStatus>) => {
+    statusesRef.current = next;
+    setStatuses(next);
+  };
+  // Probes land up to 5 at a time and each commit re-renders the whole
+  // guide over a ~3k-channel list (a dozen O(n) passes each). Stage results
+  // and flush on a short timer instead: identical guide, at most one render
+  // per second instead of one per probe.
+  const pendingRef = useRef<Record<string, ProbeStatus> | null>(null);
+  const flushTimerRef = useRef<number | null>(null);
+  const flushStatuses = () => {
+    if (flushTimerRef.current) {
+      window.clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
+    }
+    const pending = pendingRef.current;
+    if (!pending) return;
+    pendingRef.current = null;
+    commitStatuses({ ...statusesRef.current, ...pending });
+  };
+  const stageStatus = (id: string, status: ProbeStatus) => {
+    if (!pendingRef.current) pendingRef.current = {};
+    pendingRef.current[id] = status;
+    if (flushTimerRef.current) return;
+    flushTimerRef.current = window.setTimeout(flushStatuses, 1000);
+  };
   const reasonsRef = useRef<Record<string, string>>({});
   const [currentId, setCurrentId] = useState<string>("");
   const [search, setSearch] = useState("");
@@ -124,14 +354,107 @@ export default function LiveTV() {
   const [casting, setCasting] = useState(false);
   const [volume, setVolume] = useState(0.9);
   const [playerError, setPlayerError] = useState("");
-  const [probed, setProbed] = useState(0);
   const [premium] = useState<PremiumChannel[]>(PREMIUM);
   const [premiumId, setPremiumId] = useState<string>("");
+  // Live video id the Data API resolved for the current premium channel.
+  // Empty until the lookup lands — the channel-ID embed covers that window.
+  const [premiumLiveId, setPremiumLiveId] = useState<string>("");
+  // "yts:<name>" of the seed being resolved, "" when nothing is. Drives the
+  // resolving line and the seed card's active state.
+  const [resolvingKey, setResolvingKey] = useState<string>("");
+  // Monotonic id for the current resolve, same job as probeRunRef below: a
+  // channel switch leaves its requests on the wire, so a late answer is
+  // dropped instead of landing on the next channel.
+  const liveRunRef = useRef(0);
+  // Bound on a whole resolve; cleared as soon as the answer lands.
+  const resolveTimerRef = useRef<number | null>(null);
   const [foreverId, setForeverId] = useState<string>("");
   const [foreverTitle, setForeverTitle] = useState<string>("");
   const [menuOpen, setMenuOpen] = useState(true);
-  const [activeCategory, setActiveCategory] = useState<string>("");
+  const [activeCategory, setActiveCategory] = useState<string>("News");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // Mirror for the once-registered keydown listener, which must not close over
+  // a stale settingsOpen.
+  const settingsOpenRef = useRef(false);
+  settingsOpenRef.current = settingsOpen;
+  const settingsRef = useRef<HTMLElement | null>(null);
+  const settingsTriggerRef = useRef<HTMLButtonElement | null>(null);
+  // The gear that opened the drawer, so closing returns focus to it instead of
+  // dropping the remote on <body> (where the next Space would hit the player).
+  const closeSettings = () => {
+    setSettingsOpen(false);
+    keepMenuOpen();
+  };
+
+  // Returning focus on close is done here rather than in the close handlers so
+  // every exit path (gear, X, backdrop, Escape) behaves the same. Driven by the
+  // open->closed edge only, so it never steals focus on first mount.
+  const wasSettingsOpenRef = useRef(false);
+  useEffect(() => {
+    if (settingsOpen) {
+      wasSettingsOpenRef.current = true;
+      return;
+    }
+    if (!wasSettingsOpenRef.current) return;
+    wasSettingsOpenRef.current = false;
+    settingsTriggerRef.current?.focus?.();
+  }, [settingsOpen]);
+
+  // Remote focus: opening the drawer moves focus to its first control.
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const node = settingsRef.current;
+    if (!node) return;
+    // Prefer a real setting over the close X: the close button is first in DOM
+    // order, and a remote whose first OK press dismisses the drawer reads as
+    // "the controls don't work".
+    const first =
+      node.querySelector<HTMLElement>("select, .glass-setting-toggle") ||
+      node.querySelector<HTMLElement>("button");
+    first?.focus?.();
+  }, [settingsOpen]);
+
+  // Arrow navigation inside the drawer. Buttons are not arrow-focusable, so a
+  // remote's up/down did nothing here and the user was stuck on whichever
+  // control the open effect happened to land on. Up/Down walk the drawer's
+  // own controls in visual order; Left/Right are left to <select>, which needs
+  // them to change the value.
+  // Quality options, in one place: the <select> renders them and the remote
+  // steps through them by the same order.
+  const QUALITY_ORDER: Array<typeof quality> = ["max", "auto", "1080p", "720p", "480p"];
+
+  const onSettingsDrawerKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown" && event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    const root = settingsRef.current;
+    if (!root) return;
+    const controls = Array.from(root.querySelectorAll<HTMLElement>("select, button")).filter(
+      (el) => !el.hasAttribute("disabled") && el.tabIndex !== -1
+    );
+    if (controls.length === 0) return;
+
+    // Left/Right step the quality <select> instead of opening its popup, which
+    // a remote cannot operate. Only the select consumes them; on a button they
+    // stay free for the browser.
+    if (event.target instanceof HTMLSelectElement && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      const step = event.key === "ArrowLeft" ? -1 : 1;
+      const next = QUALITY_ORDER[(QUALITY_ORDER.indexOf(quality) + step + QUALITY_ORDER.length) % QUALITY_ORDER.length];
+      event.preventDefault();
+      event.stopPropagation();
+      setQuality(next);
+      return;
+    }
+
+    // Up/Down walk the drawer's own controls. This also runs while the <select>
+    // is focused, so the remote can leave it: a native select swallows Up/Down
+    // and there is no other way off it without a pointer.
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") return;
+    const current = controls.indexOf(document.activeElement as HTMLElement);
+    const dir = event.key === "ArrowDown" ? 1 : -1;
+    const next = current < 0 ? 0 : (current + dir + controls.length) % controls.length;
+    event.preventDefault();
+    event.stopPropagation();
+    controls[next].focus();
+  };
   const [quality, setQuality] = useState<"auto" | "max" | "1080p" | "720p" | "480p">("max");
   const [reducedMotion, setReducedMotion] = useState(false);
   const [highContrast, setHighContrast] = useState(false);
@@ -152,6 +475,9 @@ export default function LiveTV() {
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem("auracast_favourites") || "[]"); } catch { return []; }
   });
+  // Membership test runs once per channel per render across the guide;
+  // a Set keeps that linear instead of O(channels x favourites).
+  const favoriteIdSet = useMemo(() => new Set(favoriteIds), [favoriteIds]);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   // Plain div owned by React — YT.Player creates/removes its own iframe
@@ -165,8 +491,16 @@ export default function LiveTV() {
   mutedRef.current = muted;
   const stageRef = useRef<HTMLDivElement | null>(null);
   const hlsRef = useRef<any>(null);
-  const probeStopRef = useRef(false);
   const menuTimerRef = useRef<number | null>(null);
+  // Ephemeral toast timer and the delayed 1080p quality retry both outlive
+  // the player they were scheduled for; both are cleared on switch/unmount.
+  const transientTimerRef = useRef<number | null>(null);
+  const qualityRetryRef = useRef<number | null>(null);
+  // Monotonic id for the current probe pass. A language switch tears the
+  // pass down but the fetches it started are already in flight (probeChannel
+  // owns its own AbortController), so late results are dropped by comparing
+  // against this instead of being applied out of order.
+  const probeRunRef = useRef(0);
   // Pause discipline: a deliberate user pause must stick. The autoplay
   // effect and the gesture-unlock handler used to re-play seconds later.
   const userPausedRef = useRef(false);
@@ -175,10 +509,14 @@ export default function LiveTV() {
   // error instead of cycling forever. Reset on every successful play.
   const ytHopRef = useRef(0);
 
-  // Ephemeral toast on top of the player error slot.
+  // Ephemeral toast on top of the player error slot. One timer slot, always
+  // cancelled before re-arming: a second toast used to race the first one's
+  // expiry, and both timers outlived the component.
   const showTransient = (text: string) => {
     setPlayerError(text);
-    window.setTimeout(() => {
+    if (transientTimerRef.current) window.clearTimeout(transientTimerRef.current);
+    transientTimerRef.current = window.setTimeout(() => {
+      transientTimerRef.current = null;
       setPlayerError((prev) => (prev === text ? "" : prev));
     }, 2600);
   };
@@ -255,7 +593,9 @@ export default function LiveTV() {
       else if (levels.includes("large")) player.setPlaybackQuality("large");
       // If hd1080 exists but isn't picked yet (levels load async), retry once.
       if (!levels.includes("hd1080")) {
-        window.setTimeout(() => {
+        if (qualityRetryRef.current) window.clearTimeout(qualityRetryRef.current);
+        qualityRetryRef.current = window.setTimeout(() => {
+          qualityRetryRef.current = null;
           try {
             const retry: string[] = player?.getAvailableQualityLevels?.() || [];
             if (retry.includes("hd1080")) player.setPlaybackQuality("hd1080");
@@ -273,13 +613,25 @@ export default function LiveTV() {
       setYtApiReady(true);
       return;
     }
-    if (document.querySelector("script[data-yt-iframe-api]")) return;
-    w.onYouTubeIframeAPIReady = () => setYtApiReady(true);
-    const tag = document.createElement("script");
-    tag.src = "https://www.youtube.com/iframe_api";
-    tag.setAttribute("data-yt-iframe-api", "1");
-    tag.async = true;
-    document.head.appendChild(tag);
+    let cancelled = false;
+    const previous = w.onYouTubeIframeAPIReady;
+    // Registered even when the script tag is already in the head. The tag
+    // outlives an unmount, so a remount that returned early here would wait
+    // forever on a callback nobody owns and YouTube would never play.
+    w.onYouTubeIframeAPIReady = () => {
+      if (!cancelled) setYtApiReady(true);
+      if (typeof previous === "function") previous();
+    };
+    if (!document.querySelector("script[data-yt-iframe-api]")) {
+      const tag = document.createElement("script");
+      tag.src = "https://www.youtube.com/iframe_api";
+      tag.setAttribute("data-yt-iframe-api", "1");
+      tag.async = true;
+      document.head.appendChild(tag);
+    }
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const keepMenuOpen = () => {
@@ -303,8 +655,10 @@ export default function LiveTV() {
 
   // Auto-favourite: watching the same channel for 3+ minutes adds it.
   // Previously this was promised but never implemented — timer resets on
-  // every channel switch. Applies to m3u + YouTube alike.
-  const watchId = currentId || (premiumId ? favIdForPremium(premiumId) : "") || (foreverId ? favIdForSeed(foreverTitle) : "");
+  // every channel switch. Applies to m3u + YouTube alike. foreverTitle is
+  // the seed selector, so the timer survives the API lookup that stands
+  // between the tap and the first frame.
+  const watchId = currentId || (premiumId ? favIdForPremium(premiumId) : "") || (foreverTitle ? favIdForSeed(foreverTitle) : "");
   useEffect(() => {
     if (!watchId) return;
     const timer = window.setTimeout(() => {
@@ -325,49 +679,158 @@ export default function LiveTV() {
     keepMenuOpen();
   };
 
+  const closeMenu = () => {
+    if (menuTimerRef.current) {
+      window.clearTimeout(menuTimerRef.current);
+      menuTimerRef.current = null;
+    }
+    setMenuOpen(false);
+  };
+
   useEffect(() => {
     keepMenuOpen();
+    document.body.classList.add("live-tv-menu-open");
     return () => {
       if (menuTimerRef.current) window.clearTimeout(menuTimerRef.current);
+      document.body.classList.remove("live-tv-menu-open");
     };
   }, []);
 
-  // Premium embed mode: "video" (direct video-ID embed, reliable) with
-  // automatic fallback to "live" (live_stream?channel=) if YouTube reports
-  // the video embed as unplayable — the stage never stays white/dead.
-  const [premiumMode, setPremiumMode] = useState<"video" | "live">("video");
-  const premiumModeRef = useRef<"video" | "live">("video");
-  // Remounts the YT iframe (Retry button) without changing channel.
+  useEffect(() => {
+    document.body.classList.toggle("live-tv-menu-open", menuOpen);
+    if (!menuOpen && menuTimerRef.current) {
+      window.clearTimeout(menuTimerRef.current);
+      menuTimerRef.current = null;
+    }
+    return () => document.body.classList.remove("live-tv-menu-open");
+  }, [menuOpen]);
+
+  // Premium playback resolves the channel's current live video id through
+  // the Data API and plays that. "channel" is the channel-ID embed used when
+  // resolution comes back empty (offline, paused API) or the resolved player
+  // errors; navigation then advances to the next item in the active category.
+  const [premiumMode, setPremiumMode] = useState<"resolving" | "channel" | "video">("channel");
+  const premiumModeRef = useRef<"resolving" | "channel" | "video">("channel");
+  // Remounts the YouTube iframe without changing channel.
   const [playerRevision, setPlayerRevision] = useState(0);
+  const fallbackTimerRef = useRef<number | null>(null);
+
+  // Unmount sweep for every timer this page owns. Each one used to outlive
+  // teardown: the toast and the 1080p quality retry wrote state on a
+  // component that no longer existed, and the menu timer could re-add the
+  // class on <body> after the class had already been removed.
+  useEffect(() => {
+    const timers = [menuTimerRef, transientTimerRef, qualityRetryRef, flushTimerRef, fallbackTimerRef, resolveTimerRef];
+    return () => {
+      for (const ref of timers) {
+        if (ref.current) window.clearTimeout(ref.current);
+        ref.current = null;
+      }
+    };
+  }, []);
+
+  const clearResolveTimer = () => {
+    if (resolveTimerRef.current) {
+      window.clearTimeout(resolveTimerRef.current);
+      resolveTimerRef.current = null;
+    }
+  };
+
+  // One resolve, bounded and race-safe: the answer is applied only if this
+  // play is still the active one, and an empty/failed/overdue answer always
+  // lands on `fallback` so the stage can never stay black.
+  const resolveThen = (
+    key: string,
+    load: () => Promise<string | null>,
+    apply: (id: string) => void,
+    fallback: () => void
+  ) => {
+    const run = liveRunRef.current;
+    setResolvingKey(key);
+    const settle = (id: string | null) => {
+      clearResolveTimer();
+      if (liveRunRef.current !== run || attachedRef.current !== key) return;
+      setResolvingKey("");
+      if (id) apply(id);
+      else fallback();
+    };
+    load().then(settle, () => settle(null));
+    clearResolveTimer();
+    resolveTimerRef.current = window.setTimeout(() => settle(null), LIVE_RESOLVE_TIMEOUT);
+  };
 
   const playPremium = (p: PremiumChannel) => {
     destroyPlayer();
+    clearResolveTimer();
+    if (fallbackTimerRef.current) window.clearTimeout(fallbackTimerRef.current);
+    fallbackTimerRef.current = null;
     setCurrentId("");
     setForeverId("");
+    setForeverTitle("");
     setPlayerError("");
     userPausedRef.current = false;
     attachedRef.current = `ytp:${p.channelId}`;
-    premiumModeRef.current = "video";
-    setPremiumMode("video");
+    liveRunRef.current += 1;
+    setPremiumLiveId("");
+    premiumModeRef.current = "resolving";
+    setPremiumMode("resolving");
     setPremiumId(p.channelId);
+    resolvePremium(p, false);
   };
 
-  // Forever-live: hardcoded 24/7 video IDs, verified live. No API —
-  // instant playback, zero quota. Re-verify IDs if one ever goes stale.
+  // Shared by first play and Retry so both resolve identically. `force`
+  // drops the cached id: Retry is the user's "this is wrong, ask again".
+  const resolvePremium = (p: PremiumChannel, force: boolean) => {
+    if (force) dropLiveId(`chan:${p.channelId}`);
+    resolveThen(
+      `ytp:${p.channelId}`,
+      () => resolvePremiumLiveId(p),
+      (id) => {
+        setPremiumLiveId(id);
+        premiumModeRef.current = "video";
+        setPremiumMode("video");
+      },
+      // No live video resolved — the channel-ID embed is the fallback, and
+      // its own bounded timer still gets a turn before navigation moves on.
+      () => {
+        premiumModeRef.current = "channel";
+        setPremiumMode("channel");
+      }
+    );
+  };
+
+  // Forever-live: the current live video comes from the seed's query/match
+  // through the Data API, exactly like Premium. The stored id is only the
+  // last resort for when the API finds nothing.
   const playForever = (seed: ForeverChannel) => {
-    const videoId = FOREVER_FALLBACK[seed.name] || "";
-    if (!videoId) {
-      setPlayerError(`${seed.name} is offline right now — try again later.`);
-      return;
-    }
     destroyPlayer();
+    clearResolveTimer();
     setCurrentId("");
     setPremiumId("");
+    setPremiumLiveId("");
     setPlayerError("");
     userPausedRef.current = false;
     attachedRef.current = `yts:${seed.name}`;
+    liveRunRef.current += 1;
     setForeverTitle(seed.name);
-    setForeverId(videoId);
+    setForeverId("");
+    resolveSeed(seed, false);
+  };
+
+  const resolveSeed = (seed: ForeverChannel, force: boolean) => {
+    if (force) dropLiveId(`seed:${seed.name}`);
+    resolveThen(
+      `yts:${seed.name}`,
+      () => resolveSeedLiveId(seed),
+      (id) => setForeverId(id),
+      () => {
+        // Nothing live resolved. The stored id keeps the row playable, and
+        // the player error path reports it if that stream is dead too.
+        const stored = seed.fallbackVideoId || "";
+        if (stored) setForeverId(stored);
+        else setPlayerError(`${seed.name} is offline right now — try again later.`);
+      }
+    );
   };
 
   const stepPremium = (dir: 1 | -1) => {
@@ -378,9 +841,15 @@ export default function LiveTV() {
   };
 
   const premiumCurrent = premium.find((p) => p.channelId === premiumId) || null;
-  // Direct video-ID embed target (premium video mode + forever seeds).
-  // Premium "live" fallback mode renders a plain iframe instead (no API).
-  const ytVideoId = premiumCurrent && premiumMode === "video" ? premiumCurrent.videoId : (!premiumCurrent && foreverId ? foreverId : null);
+  // The API player carries the resolved live video: premium's primary path
+  // and every seed. The stored ids only show up when resolution found
+  // nothing. Premium's channel-ID embed stays a plain iframe.
+  const ytVideoId =
+    premiumCurrent && premiumMode === "video"
+      ? premiumLiveId || premiumCurrent.fallbackVideoId
+      : !premiumCurrent && foreverId
+        ? foreverId
+        : null;
 
   // YouTube player lifecycle. The API builds its own iframe inside the
   // React-owned mount div and destroy() removes it — React never touches
@@ -416,6 +885,10 @@ export default function LiveTV() {
         },
         events: {
           onReady: (event: any) => {
+            if (premiumId && fallbackTimerRef.current) {
+              window.clearTimeout(fallbackTimerRef.current);
+              fallbackTimerRef.current = null;
+            }
             try {
               forceYtQuality(event?.target || player);
               if (!mutedRef.current) (event?.target || player)?.unMute?.();
@@ -437,19 +910,13 @@ export default function LiveTV() {
           },
           onError: (event: any) => {
             // 101/150 = embedding disabled, 100 = not found/ended,
-            // 2 = bad param, 5 = HTML5 player error.
-            // Premium channels auto-fall back to the channel live embed
-            // once before surfacing an error — never a permanent white box.
+            // 2 = bad param, 5 = HTML5 player error. Premium's video-ID
+            // recovery is the final attempt before advancing in-category.
+            // (A second `if (premiumId)` arm used to sit here and was
+            // unreachable behind the first — same call, different message.)
             const code = event?.data;
-            if (premiumId && premiumModeRef.current === "video") {
-              premiumModeRef.current = "live";
-              setPremiumMode("live");
-              return;
-            }
-            // Fallback also failed (or this is a seed): hop to the next
-            // YouTube channel of the same kind, never random.
             if (premiumId) {
-              if (!advanceYtPremium()) setPlayerError("This live video ended — no playable channels left.");
+              if (!advanceYtPremium()) setPlayerError("This live stream could not load. Try another channel.");
               return;
             }
             if (foreverId) {
@@ -469,12 +936,40 @@ export default function LiveTV() {
       ytPlayerRef.current = player;
     } catch {}
     return () => {
+      // Drop any 1080p retry still aimed at the player being torn down.
+      if (qualityRetryRef.current) {
+        window.clearTimeout(qualityRetryRef.current);
+        qualityRetryRef.current = null;
+      }
       try {
         player?.destroy();
       } catch {}
       if (ytPlayerRef.current === player) ytPlayerRef.current = null;
     };
   }, [ytVideoId, ytApiReady, playerRevision]);
+
+  useEffect(() => {
+    if (!premiumCurrent) return;
+    // "resolving" has its own bound (LIVE_RESOLVE_TIMEOUT in resolveThen);
+    // arming this one on top of it would race the channel-ID embed in.
+    if (premiumMode === "resolving") return;
+    const channelId = premiumCurrent.channelId;
+    fallbackTimerRef.current = window.setTimeout(() => {
+      if (premiumId !== channelId || attachedRef.current !== `ytp:${channelId}`) return;
+      if (premiumModeRef.current === "channel") {
+        // The channel embed rendered but never reported playback: hop to the
+        // video player (resolved id, or the stored last resort).
+        premiumModeRef.current = "video";
+        setPremiumMode("video");
+        return;
+      }
+      if (!advanceYtPremium()) setPlayerError("This live stream could not load. Try another channel.");
+    }, 12000);
+    return () => {
+      if (fallbackTimerRef.current) window.clearTimeout(fallbackTimerRef.current);
+      fallbackTimerRef.current = null;
+    };
+  }, [premiumCurrent, premiumMode, premiumId, playerRevision]);
 
   const current = useMemo(
     () => channels.find((c) => c.id === currentId) || null,
@@ -484,15 +979,20 @@ export default function LiveTV() {
   // ---- playlist load: BOTH hin + eng merged fresh (v2 cache) ----
   useEffect(() => {
     let cancelled = false;
-    probeStopRef.current = true;
     setListLoading(true);
     setListError("");
     setPool([]);
     setPlayerError("");
     const stash = loadStatuses();
     const restored: Record<string, ProbeStatus> = {};
-    for (const k of Object.keys(stash)) restored[k] = stash[k].s;
-    setStatuses(restored);
+    for (const k of Object.keys(stash)) {
+      // A "checking" row persisted by an interrupted pass is not a verdict.
+      // Keeping it would permanently drop that channel out of every future
+      // queue (it is neither absent nor "untested"), leaving it stuck on
+      // "Checking…" forever.
+      if (stash[k] && stash[k].s !== "checking") restored[k] = stash[k].s;
+    }
+    commitStatuses(restored);
 
     const loadOne = async (l: TvLang): Promise<TvChannel[]> => {
       const cached = readListCache(l);
@@ -528,69 +1028,103 @@ export default function LiveTV() {
     };
   }, []);
 
-  // First pick: first playable-looking channel once the pool loads, and
-  // re-pick on language switch (ids are lang-prefixed so the old one never
-  // survives a switch). Skipped while YouTube is showing.
+  // Pick the first News item once the initial pool loads. Re-pick only when
+  // language data changes; category changes keep the current playback.
   useEffect(() => {
-    if (premiumId || foreverId || channels.length === 0) return;
-    if (currentId && channels.some((c) => c.id === currentId)) return;
-    const firstGood = channels.find((c) => statuses[c.id] !== "blocked" && statuses[c.id] !== "dead") || channels[0];
-    setCurrentId(firstGood.id);
+    if (premiumId || foreverId) return;
+    if (currentId && channels.some((channel) => channel.id === currentId)) return;
+    const first = getNavigationItems()[0];
+    if (!first) return;
+    if (first.kind === "premium") playPremium(first.channel);
+    else if (first.kind === "seed") playForever(first.channel);
+    else playChannel(first.channel);
   }, [channels, lang, currentId, premiumId, foreverId, statuses]);
 
   // ---- background health prober (concurrency-limited, persisted) ----
+  // Each channel is fetched at most once per session, per language slice.
+  // Two guards make that true:
+  //   1. sessionProbed — "untested" is not a verdict (CORS block, timeout,
+  //      temporary HTTP all land there), so a status-only filter re-queued
+  //      every one of them on the next pass and re-fetched the whole list.
+  //   2. probeRunRef — a language switch tears the pass down, but the fetches
+  //      it started are already on the wire; late results are dropped instead
+  //      of landing on top of the next pass.
   useEffect(() => {
     if (channels.length === 0) return;
-    probeStopRef.current = false;
+    const run = probeRunRef.current + 1;
+    probeRunRef.current = run;
     let stopped = false;
+    const alive = () => !stopped && probeRunRef.current === run;
     const queue = channels.filter((c) => {
-      const s = statuses[c.id];
+      if (sessionProbed.has(c.id)) return false;
+      const s = statusesRef.current[c.id];
       return !s || s === "untested";
     });
-    setProbed(channels.length - queue.length);
+    if (queue.length === 0) return;
+    // Claim the whole queue up front: a switch mid-pass must not hand the
+    // next pass the same ids, and "Checking…" lands in the guide in one go.
+    const claimed = queue.map((ch) => ch.id);
+    for (const id of claimed) {
+      sessionProbed.add(id);
+      stageStatus(id, "checking");
+    }
+    flushStatuses();
 
     const persist = () => {
+      flushStatuses();
       const stash = loadStatuses();
-      setStatuses((prev) => {
-        const merged = { ...prev };
-        for (const k of Object.keys(merged)) {
-          stash[k] = { s: merged[k], at: Date.now() };
-        }
-        saveStatuses(stash);
-        return prev;
-      });
+      const current = statusesRef.current;
+      for (const k of Object.keys(stash)) {
+        if (stash[k] && stash[k].s === "checking") delete stash[k];
+      }
+      for (const k of Object.keys(current)) {
+        if (current[k] === "checking") continue;
+        stash[k] = { s: current[k], at: Date.now() };
+      }
+      saveStatuses(stash);
     };
 
+    const resolved = new Set<string>();
     const mark = (id: string, s: ProbeStatus, reason = "") => {
+      resolved.add(id);
       if (reason) reasonsRef.current[id] = reason;
-      setStatuses((prev) => ({ ...prev, [id]: s }));
-      setProbed((p) => p + 1);
+      stageStatus(id, s);
     };
 
     const workers = Array.from({ length: 5 }, async () => {
-      while (!stopped && !probeStopRef.current) {
+      while (alive()) {
         const ch = queue.shift();
         if (!ch) break;
-        mark(ch.id, "checking");
         try {
           const r = await probeChannel(ch);
-          if (!stopped) mark(ch.id, r.status, r.reason);
+          if (!alive()) return;
+          mark(ch.id, r.status, r.reason);
         } catch {
-          if (!stopped) mark(ch.id, "untested", "probe blocked");
+          if (!alive()) return;
+          mark(ch.id, "untested", "probe blocked");
         }
       }
     });
 
+    // No periodic re-persist: the pass now runs to completion, so writing the
+    // whole status map on a 15s interval was re-serialising ~3k entries for
+    // no new information. Draining and teardown are the only two checkpoints
+    // worth a write, and teardown still covers an early navigate away.
     Promise.all(workers).then(() => {
-      if (!stopped) persist();
+      if (alive()) persist();
     });
-    const persistTimer = window.setInterval(persist, 15000);
     return () => {
       stopped = true;
-      window.clearInterval(persistTimer);
+      // Hand back the ids this pass claimed but never resolved — at most one
+      // per worker, so at most five. Without this they would hold their claim
+      // for the rest of the session and sit on "Checking…" with no pass left
+      // to finish them.
+      for (const id of claimed) {
+        if (!resolved.has(id)) sessionProbed.delete(id);
+      }
       persist();
     };
-  }, [channels]);
+  }, [pool, lang]);
 
   // ---- playback ----
   const destroyPlayer = () => {
@@ -616,13 +1150,17 @@ export default function LiveTV() {
 
   const markDead = (id: string, reason: string) => {
     reasonsRef.current[id] = reason;
-    setStatuses((prev) => ({ ...prev, [id]: "dead" }));
+    // Immediate, not staged: the guide should drop the row on the failure
+    // that killed it, not up to a second later.
+    commitStatuses({ ...statusesRef.current, [id]: "dead" });
   };
 
   // Navigation skips sunk channels: blocked/dead (incl. autoplay failures)
-  // are never landed on via keys or prev/next buttons.
-  const isUnplayable = (id: string): boolean => {
-    const s = statuses[id];
+  // are never landed on via keys or prev/next buttons. The map is a parameter
+  // so the once-registered keydown listener can test against a snapshot
+  // instead of re-registering on every status commit.
+  const isUnplayable = (id: string, map: Record<string, ProbeStatus> = statuses): boolean => {
+    const s = map[id];
     return s === "blocked" || s === "dead";
   };
 
@@ -633,14 +1171,22 @@ export default function LiveTV() {
     // silently swallow the tap and strand the old YouTube player on screen.
     setCurrentId(ch.id);
     setPremiumId("");
+    setPremiumLiveId("");
     setForeverId("");
+    setForeverTitle("");
     setPlayerError("");
     setPlaying(false);
     userPausedRef.current = false;
-    attachedRef.current = ch.id;
+    attachedRef.current = "";
+    // Invalidate the YouTube resolve still on the wire: its answer belongs
+    // to a channel the user just navigated away from.
+    liveRunRef.current += 1;
+    clearResolveTimer();
+    setResolvingKey("");
     destroyPlayer();
     const v = videoRef.current;
     if (!v) return;
+    attachedRef.current = ch.id;
 
     const st = statuses[ch.id];
     if (st === "blocked") {
@@ -731,7 +1277,9 @@ export default function LiveTV() {
               v.muted = false;
             } catch {}
           }
-          setStatuses((prev) => (prev[ch.id] === "playable" ? prev : { ...prev, [ch.id]: "playable" }));
+          if (statusesRef.current[ch.id] !== "playable") {
+            commitStatuses({ ...statusesRef.current, [ch.id]: "playable" });
+          }
         })
         .catch(() => {
           // networkState timing is unreliable at reject time — v.error
@@ -762,34 +1310,31 @@ export default function LiveTV() {
   }, [current, currentId, channels.length, premiumId, foreverId, playing]);
 
   const stepChannel = (dir: 1 | -1) => {
-    if (premiumId) {
-      const idx = Math.max(0, premium.findIndex((p) => p.channelId === premiumId));
-      const next = premium[(idx + dir + premium.length) % premium.length];
-      if (next) playPremium(next);
-      return;
-    }
-    if (foreverId) {
-      const idx = Math.max(0, FOREVER_SEEDS.findIndex((s) => s.name === foreverTitle));
-      const next = FOREVER_SEEDS[(idx + dir + FOREVER_SEEDS.length) % FOREVER_SEEDS.length];
-      if (next) playForever(next);
-      return;
-    }
-    if (channels.length === 0) return;
-    let idx = channels.findIndex((c) => c.id === currentId);
+    const items = getNavigationItems();
+    if (items.length === 0) return;
+    let idx = items.findIndex((item) =>
+      item.kind === "premium"
+        ? item.channel.channelId === premiumId
+        : item.kind === "seed"
+          ? item.channel.name === foreverTitle
+          : item.channel.id === currentId
+    );
     if (idx < 0) idx = dir === 1 ? -1 : 0;
-    for (let step = 0; step < channels.length; step++) {
-      idx = (idx + dir + channels.length) % channels.length;
-      const next = channels[idx];
-      if (next && !isUnplayable(next.id)) {
-        selectCategory(next.category);
-        playChannel(next);
+    for (let step = 0; step < items.length; step++) {
+      idx = (idx + dir + items.length) % items.length;
+      const next = items[idx];
+      if (next.kind === "premium") {
+        playPremium(next.channel);
         return;
       }
-    }
-    const fallback = channels[(channels.findIndex((c) => c.id === currentId) + dir + channels.length) % channels.length];
-    if (fallback) {
-      selectCategory(fallback.category);
-      playChannel(fallback);
+      if (next.kind === "seed") {
+        playForever(next.channel);
+        return;
+      }
+      if (!isUnplayable(next.channel.id)) {
+        playChannel(next.channel);
+        return;
+      }
     }
   };
 
@@ -807,15 +1352,45 @@ export default function LiveTV() {
     } catch {}
   };
 
+  // The keydown listener is registered once and reads through this snapshot,
+  // refreshed every render. It used to have no dependency array, so it tore
+  // down and re-added a window listener on every single render — and any
+  // value it closed over was whatever that render happened to see.
+  const keyStateRef = useRef({ playing, muted, premiumId, foreverId, currentId, channels, statuses, stepChannel, selectCategory, playChannel });
+  keyStateRef.current = { playing, muted, premiumId, foreverId, currentId, channels, statuses, stepChannel, selectCategory, playChannel };
+
+  // True when the key landed on something that owns it itself. The old guard
+  // only covered input/textarea/select, so every BUTTON in the app — the
+  // settings drawer toggles, the close X, channel cards, category items — was
+  // still swallowed by the page shortcuts: Space was preventDefault'd into
+  // play/pause (a focused "Reduce motion" toggle stayed off while the player
+  // started) and Enter never reached the button's activation. A remote has
+  // no other way to press a control, so the whole drawer was dead to it.
+  // The page shortcuts are now the fallback for keys aimed at the page body.
+  const keyBelongsToControl = (target: EventTarget | null): boolean => {
+    const el = target as HTMLElement | null;
+    if (!el || typeof el.closest !== "function") return false;
+    return !!el.closest("button, a[href], input, textarea, select, [role='button'], [contenteditable='true']");
+  };
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+      // Escape always closes the drawer, from anywhere including a control.
+      if (e.key === "Escape") {
+        if (settingsOpenRef.current) {
+          setSettingsOpen(false);
+          keepMenuOpen();
+        }
+        return;
+      }
+      if (keyBelongsToControl(e.target)) return;
+      const s = keyStateRef.current;
       if (e.key === " ") {
         e.preventDefault();
         const player = ytPlayerRef.current;
-        if (player && (premiumId || foreverId)) {
+        if (player && (s.premiumId || s.foreverId)) {
           try {
-            if (playing) {
+            if (s.playing) {
               player.pauseVideo();
               userPausedRef.current = true;
             } else {
@@ -836,20 +1411,20 @@ export default function LiveTV() {
           setPlaying(false);
         }
       } else if (e.key === "m" || e.key === "M") {
-        setMutedAndApply(!muted);
+        setMutedAndApply(!s.muted);
       } else if (e.key === "f" || e.key === "F") {
         toggleFullscreen();
       } else if (e.key === "ArrowRight") {
-        stepChannel(1);
+        s.stepChannel(1);
       } else if (e.key === "ArrowLeft") {
-        stepChannel(-1);
-      } else if (/^[0-9]$/.test(e.key) && channels.length > 0) {
+        s.stepChannel(-1);
+      } else if (/^[0-9]$/.test(e.key) && s.channels.length > 0) {
         const shortcutIndex = e.key === "0" ? 9 : Number(e.key) - 1;
-        for (let step = 0; step < channels.length; step++) {
-          const target = channels[(shortcutIndex + step) % channels.length];
-          if (target && !isUnplayable(target.id)) {
-            selectCategory(target.category);
-            playChannel(target);
+        for (let step = 0; step < s.channels.length; step++) {
+          const target = s.channels[(shortcutIndex + step) % s.channels.length];
+          if (target && !isUnplayable(target.id, s.statuses)) {
+            s.selectCategory(target.category);
+            s.playChannel(target);
             break;
           }
         }
@@ -857,7 +1432,11 @@ export default function LiveTV() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, []);
+
+  useEffect(() => {
+    if (playing) ytHopRef.current = 0;
+  }, [playing]);
 
   useEffect(() => {
     const v = videoRef.current;
@@ -902,7 +1481,7 @@ export default function LiveTV() {
   const rails = categoryOrder()
     .map((cat) => ({ cat, items: visibleChannels.filter((c) => c.category === cat) }))
     .filter((r) => r.items.length > 0);
-  const favoriteChannels = visibleChannels.filter((channel) => favoriteIds.includes(channel.id));
+  const favoriteChannels = visibleChannels.filter((channel) => favoriteIdSet.has(channel.id));
   // Worst-first sort: playable on top, untested/checking next, and
   // blocked/dead (incl. autoplay-failure via markDead) sunk to the bottom.
   const statusRank = (id: string): number => {
@@ -922,17 +1501,11 @@ export default function LiveTV() {
   const searchResults = q
     ? sinkUnplayable(visibleChannels.filter((channel) => `${channel.name} ${channel.category} ${lang === "hin" ? "hindi" : "english"}`.toLowerCase().includes(q)))
     : [];
-  const counts = { playable: 0, blocked: 0, dead: 0, untested: 0 };
-  for (const channel of channels) {
-    const status = statuses[channel.id] || "untested";
-    if (status === "checking") counts.untested += 1;
-    else counts[status === "playable" ? "playable" : status === "blocked" ? "blocked" : status === "dead" ? "dead" : "untested"] += 1;
-  }
   const iconFor = (category: string) => ({ News: "◉", Music: "♫", Kids: "✦", Sports: "◈", Movies: "▣", Religious: "✧" }[category] || "●");
 
   // Favourite YouTube channels (by stable fav id) — shown in Favourites.
-  const favPremium = premium.filter((p) => favoriteIds.includes(favIdForPremium(p.channelId)));
-  const favSeeds = FOREVER_SEEDS.filter((s) => favoriteIds.includes(favIdForSeed(s.name)));
+  const favPremium = premium.filter((p) => favoriteIdSet.has(favIdForPremium(p.channelId)));
+  const favSeeds = FOREVER_SEEDS.filter((s) => favoriteIdSet.has(favIdForSeed(s.name)));
 
   // YouTube TV networks pinned above the playlist in their category.
   // Direct video-ID embeds (verified live); seeds play hardcoded video IDs.
@@ -958,6 +1531,34 @@ export default function LiveTV() {
     premium.filter((p) => (PREMIUM_CATEGORY[p.name] || "News") === cat);
   const ytTopSeeds = (cat: string): ForeverChannel[] =>
     FOREVER_SEEDS.filter((s) => s.category === cat);
+
+  type NavigationItem =
+    | { kind: "playlist"; channel: TvChannel }
+    | { kind: "premium"; channel: PremiumChannel }
+    | { kind: "seed"; channel: ForeverChannel };
+  const getNavigationItems = (): NavigationItem[] => {
+    if (selectedCategory === "Favourites") {
+      return [
+        ...favPremium.map((channel) => ({ kind: "premium" as const, channel })),
+        ...favSeeds.map((channel) => ({ kind: "seed" as const, channel })),
+        ...favoriteChannels.map((channel) => ({ kind: "playlist" as const, channel }))
+      ];
+    }
+    return [
+      ...ytTopPremium(selectedCategory).map((channel) => ({ kind: "premium" as const, channel })),
+      ...ytTopSeeds(selectedCategory).map((channel) => ({ kind: "seed" as const, channel })),
+      ...selectedItems.map((channel) => ({ kind: "playlist" as const, channel }))
+    ];
+  };
+
+  useEffect(() => {
+    if (selectedCategory === "Favourites" || categoryRevision === 0) return;
+    const first = getNavigationItems()[0];
+    if (!first) return;
+    if (first.kind === "premium") playPremium(first.channel);
+    else if (first.kind === "seed") playForever(first.channel);
+    else playChannel(first.channel);
+  }, [categoryRevision, selectedCategory, channels.length]);
 
   // Tapping a sunk (blocked/dead) card jumps to the next playable in
   // the visible list instead of showing an error.
@@ -989,29 +1590,51 @@ export default function LiveTV() {
     return false;
   };
 
-  // Same-type YouTube hops, capped so an all-dead row stops with an
-  // error instead of cycling forever. Reset on every successful play.
+  // After Premium recovery fails, advance once through the active
+  // category/filter list. The bound prevents an all-failing row cycling.
   const advanceYtPremium = (): boolean => {
-    if (ytHopRef.current >= premium.length + FOREVER_SEEDS.length) return false;
-    ytHopRef.current += 1;
-    const idx = premium.findIndex((p) => p.channelId === premiumId);
-    const next = premium[(idx + 1 + premium.length) % premium.length];
-    if (!next) return false;
-    playPremium(next);
-    return true;
+    const items = getNavigationItems();
+    if (items.length === 0 || ytHopRef.current >= items.length - 1) return false;
+    const idx = items.findIndex((item) =>
+      item.kind === "premium" && item.channel.channelId === premiumId
+    );
+    if (idx < 0) return false;
+    for (let step = 1; step <= items.length - 1; step++) {
+      const next = items[(idx + step) % items.length];
+      if (next.kind === "premium") {
+        ytHopRef.current += 1;
+        playPremium(next.channel);
+        return true;
+      }
+      if (next.kind === "seed") {
+        ytHopRef.current += 1;
+        playForever(next.channel);
+        return true;
+      }
+      if (!isUnplayable(next.channel.id)) {
+        ytHopRef.current += 1;
+        playChannel(next.channel);
+        return true;
+      }
+    }
+    return false;
   };
   const advanceYtSeed = (): boolean => {
-    if (ytHopRef.current >= premium.length + FOREVER_SEEDS.length) return false;
+    const list = selectedCategory === "Favourites" ? favSeeds : ytTopSeeds(selectedCategory);
+    if (list.length === 0 || ytHopRef.current >= list.length - 1) return false;
     ytHopRef.current += 1;
-    const idx = FOREVER_SEEDS.findIndex((s) => s.name === foreverTitle);
-    const next = FOREVER_SEEDS[(idx + 1 + FOREVER_SEEDS.length) % FOREVER_SEEDS.length];
+    const idx = list.findIndex((s) => s.name === foreverTitle);
+    const next = list[(idx + 1 + list.length) % list.length];
     if (!next) return false;
     playForever(next);
     return true;
   };
 
-  // Last-resort Retry: current if playable, else first playable in view,
-  // else re-mount the YouTube embed.
+  // Retry keeps playlist selection. For YouTube it re-resolves from scratch:
+  // the cached id is dropped (a 24/7 stream can have been replaced since the
+  // last lookup) and the fresh answer drives the same primary path a tap
+  // would. If resolution still comes back empty, Premium falls to the
+  // channel-ID embed and seeds to the stored id, exactly as on first play.
   const retryPlayback = () => {
     setPlayerError("");
     if (current && !isUnplayable(current.id)) {
@@ -1025,17 +1648,28 @@ export default function LiveTV() {
       playChannel(next);
       return;
     }
-    if (premiumCurrent || foreverId) {
-      premiumModeRef.current = "video";
-      setPremiumMode("video");
-      setPlayerRevision((r) => r + 1);
+    if (premiumCurrent) {
+      destroyPlayer();
+      liveRunRef.current += 1;
+      setPremiumLiveId("");
+      premiumModeRef.current = "resolving";
+      setPremiumMode("resolving");
+      resolvePremium(premiumCurrent, true);
+      return;
+    }
+    const seed = FOREVER_SEEDS.find((s) => s.name === foreverTitle);
+    if (seed) {
+      destroyPlayer();
+      liveRunRef.current += 1;
+      setForeverId("");
+      resolveSeed(seed, true);
     }
   };
 
   const renderCard = (channel: TvChannel) => {
     const status: ProbeStatus = statuses[channel.id] || "untested";
     const meta = STATUS_META[status];
-    const isFavorite = favoriteIds.includes(channel.id);
+    const isFavorite = favoriteIdSet.has(channel.id);
     return (
       <div key={channel.id} className={`glass-channel-card${channel.id === currentId ? " is-active" : ""}`} role="button" aria-label={`Play ${channel.name}, ${channel.category}, ${lang === "hin" ? "Hindi" : "English"}`} aria-current={channel.id === currentId ? "true" : undefined} tabIndex={0} onClick={() => { playOrSkip(channel); keepMenuOpen(); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); playOrSkip(channel); keepMenuOpen(); } }}>
         <span className="glass-channel-logo" style={{ position: "relative" }}>{(channel.name || "?")[0].toUpperCase()}{channel.logo ? <img src={channel.logo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(event) => { (event.currentTarget as HTMLImageElement).style.display = "none"; }} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", borderRadius: "inherit" }} /> : null}</span>
@@ -1047,10 +1681,13 @@ export default function LiveTV() {
 
   const renderPremiumTopCard = (p: PremiumChannel) => {
     const favId = favIdForPremium(p.channelId);
-    const isFav = favoriteIds.includes(favId);
+    const isFav = favoriteIdSet.has(favId);
+    // Poster follows the resolved live video when we have one, so the card
+    // never advertises a thumbnail for a stream that has been replaced.
+    const posterId = (p.channelId === premiumId && premiumLiveId) || p.fallbackVideoId;
     return (
     <div key={`yt-premium-${p.channelId}`} className={`glass-channel-card${p.channelId === premiumId ? " is-active" : ""}`} role="button" aria-label={`Play ${p.name} live channel`} aria-current={p.channelId === premiumId ? "true" : undefined} tabIndex={0} onClick={() => { playPremium(p); keepMenuOpen(); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); playPremium(p); keepMenuOpen(); } }}>
-      <span className="glass-channel-logo" style={{ position: "relative" }}>{(p.name || "?")[0].toUpperCase()}<img src={p.logo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(event) => { const img = event.currentTarget as HTMLImageElement; img.onerror = null; img.src = `https://i.ytimg.com/vi/${p.videoId}/hqdefault.jpg`; }} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", borderRadius: "inherit" }} /></span>
+      <span className="glass-channel-logo" style={{ position: "relative" }}>{(p.name || "?")[0].toUpperCase()}<img src={p.logo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(event) => { const img = event.currentTarget as HTMLImageElement; img.onerror = null; img.src = `https://i.ytimg.com/vi/${posterId}/hqdefault.jpg`; }} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", borderRadius: "inherit" }} /></span>
       <span className="glass-channel-main"><b>{p.name}</b><small>YouTube · {p.caption}</small><em><i style={{ background: "#e62117" }} />LIVE · 24/7</em></span>
       <span className="glass-channel-actions"><span>HD</span><button type="button" aria-label={isFav ? `Remove ${p.name} from favourites` : `Add ${p.name} to favourites`} aria-pressed={isFav} onClick={(event) => { event.stopPropagation(); toggleFavorite(favId); }}>{isFav ? "★" : "☆"}</button></span>
     </div>
@@ -1058,11 +1695,14 @@ export default function LiveTV() {
   };
 
   const renderSeedTopCard = (s: ForeverChannel) => {
-    const vid = FOREVER_FALLBACK[s.name] || "";
+    // The active seed shows the id the API just resolved; the rest keep the
+    // stored poster so the guide renders without waiting on a lookup.
+    const vid = (foreverTitle === s.name && foreverId) || s.fallbackVideoId || "";
+    const isActive = foreverTitle === s.name && (!!foreverId || resolvingKey === `yts:${s.name}`);
     const favId = favIdForSeed(s.name);
-    const isFav = favoriteIds.includes(favId);
+    const isFav = favoriteIdSet.has(favId);
     return (
-    <div key={`yt-seed-${s.name}`} className={`glass-channel-card${foreverTitle === s.name && foreverId ? " is-active" : ""}`} role="button" aria-label={`Play ${s.name} live channel`} aria-current={foreverTitle === s.name && foreverId ? "true" : undefined} tabIndex={0} onClick={() => { playForever(s); keepMenuOpen(); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); playForever(s); keepMenuOpen(); } }}>
+    <div key={`yt-seed-${s.name}`} className={`glass-channel-card${isActive ? " is-active" : ""}`} role="button" aria-label={`Play ${s.name} live channel`} aria-current={isActive ? "true" : undefined} tabIndex={0} onClick={() => { playForever(s); keepMenuOpen(); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); playForever(s); keepMenuOpen(); } }}>
       <span className="glass-channel-logo" style={{ position: "relative" }}>{(s.name || "?")[0].toUpperCase()}{vid ? <img src={`https://i.ytimg.com/vi/${vid}/mqdefault.jpg`} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(event) => { (event.currentTarget as HTMLImageElement).style.display = "none"; }} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", borderRadius: "inherit" }} /> : null}</span>
       <span className="glass-channel-main"><b>{s.name}</b><small>YouTube · {s.category} · Hindi</small><em><i style={{ background: "#e62117" }} />LIVE · 24/7</em></span>
       <span className="glass-channel-actions"><span>HD</span><button type="button" aria-label={isFav ? `Remove ${s.name} from favourites` : `Add ${s.name} to favourites`} aria-pressed={isFav} onClick={(event) => { event.stopPropagation(); toggleFavorite(favId); }}>{isFav ? "★" : "☆"}</button></span>
@@ -1071,33 +1711,37 @@ export default function LiveTV() {
   };
 
   return (
-    <main className={`glass-tv-app${menuOpen ? " menu-is-open" : " menu-is-hidden"}${settingsOpen ? " settings-is-open" : ""}${reducedMotion ? " reduced-motion" : ""}${highContrast ? " high-contrast" : ""}${largeText ? " large-text" : ""}`} onMouseMove={keepMenuOpen} onTouchStart={keepMenuOpen}>
+    <main className={`glass-tv-app${menuOpen ? " menu-is-open" : " menu-is-hidden"}${reducedMotion ? " reduced-motion" : ""}${highContrast ? " high-contrast" : ""}${largeText ? " large-text" : ""}`} onMouseMove={keepMenuOpen} onTouchStart={keepMenuOpen}>
       <div className="glass-video-background" ref={stageRef} style={{ width: "100%", height: "100%", background: "#000" }}>
         {premiumCurrent ? (
-          premiumMode === "video" ? (
-            <div ref={ytWrapRef} key={`p-${premiumCurrent.videoId}-${playerRevision}`} className="yt-player-mount" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", background: "#000" }} />
+          premiumMode === "resolving" ? null : premiumMode === "video" ? (
+            <div ref={ytWrapRef} key={`p-${premiumLiveId || premiumCurrent.fallbackVideoId}-${playerRevision}`} className="yt-player-mount" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", background: "#000" }} />
           ) : (
-            <iframe key={`pl-${premiumCurrent.channelId}-${playerRevision}`} src={`https://www.youtube.com/embed/live_stream?channel=${premiumCurrent.channelId}&autoplay=1&mute=1&rel=0&modestbranding=1&playsinline=1`} title={premiumCurrent.name} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", border: 0, objectFit: "cover", background: "#000" }} allow="autoplay; encrypted-media; fullscreen" allowFullScreen />
+            <iframe key={`p-${premiumCurrent.channelId}-${premiumMode}-${playerRevision}`} src={`https://www.youtube.com/embed/live_stream?channel=${premiumCurrent.channelId}&autoplay=1&mute=1&rel=0&modestbranding=1&playsinline=1`} title={premiumCurrent.name} onLoad={() => { if (attachedRef.current !== `ytp:${premiumCurrent.channelId}`) return; if (fallbackTimerRef.current) window.clearTimeout(fallbackTimerRef.current); fallbackTimerRef.current = null; setPlaying(true); setPlayerError(""); }} onError={() => { if (attachedRef.current !== `ytp:${premiumCurrent.channelId}`) return; if (premiumModeRef.current === "channel") { premiumModeRef.current = "video"; setPremiumMode("video"); return; } if (!advanceYtPremium()) setPlayerError("This live stream could not load. Try another channel."); }} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", border: 0, objectFit: "cover", background: "#000" }} allow="autoplay; encrypted-media; fullscreen" allowFullScreen />
           )
         ) : foreverId ? (
           <div ref={ytWrapRef} key={`f-${foreverId}-${playerRevision}`} className="yt-player-mount" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", background: "#000" }} />
         ) : <video ref={videoRef} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", background: "#000", objectFit: "cover" }} playsInline autoPlay muted={muted} controls={false} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onError={() => { const el = videoRef.current; if (!el || !el.getAttribute("src") || !currentId) return; markDead(currentId, "stream error"); setPlaying(false); if (!advanceToNextPlayable(currentId)) setPlayerError("Can't play this channel (unreachable). No playable channels left."); }} />}
-        <div className="glass-video-shade" />
+        <div className="glass-video-shade" aria-hidden="true" />
       </div>
 
       <header className="glass-top-nav">
-        <button type="button" className="glass-round-button" onClick={() => navigate("/")} aria-label="Home"><Home size={17} /></button>
+        <button type="button" className="glass-round-button" onClick={() => navigate("/next")} aria-label="Home"><Home size={17} /></button>
         <div className="glass-wordmark">PRANAV <b>TV</b></div>
         <div className="glass-nav-spacer" />
         <span className="glass-clock">{new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
         <button type="button" className="glass-round-button glass-hide-with-menu" onClick={() => { setMutedAndApply(!muted); keepMenuOpen(); }} aria-label={muted ? "Unmute" : "Mute"}>{muted ? <VolumeX size={17} /> : <Volume2 size={17} />}</button>
         {(premiumId || foreverId) && <button type="button" className="glass-round-button glass-hide-with-menu" style={ccOn ? { background: "#fff", color: "#000" } : undefined} onClick={toggleCaptions} aria-label={ccOn ? "Turn captions off" : "Turn captions on"} aria-pressed={ccOn}>CC</button>}
         <button type="button" className="glass-round-button glass-hide-with-menu" style={casting ? { background: "#fff", color: "#000" } : undefined} onClick={castCurrent} aria-label="Cast current channel to a device" aria-pressed={casting}>📺</button>
-        <button type="button" className="glass-round-button glass-hide-with-menu" onClick={() => { setSettingsOpen((open) => !open); keepMenuOpen(); }} aria-label={settingsOpen ? "Close player settings" : "Open player settings"} aria-expanded={settingsOpen}>⚙</button>
+        <button type="button" ref={settingsTriggerRef} className="glass-round-button glass-hide-with-menu" onClick={() => { setSettingsOpen((open) => !open); keepMenuOpen(); }} aria-label={settingsOpen ? "Close player settings" : "Open player settings"} aria-expanded={settingsOpen} aria-controls="live-tv-settings">⚙</button>
       </header>
 
-      <aside className="glass-settings-drawer" aria-label="Settings" aria-hidden={!settingsOpen} style={{ transform: settingsOpen ? undefined : "translateY(-60px)" }}>
-        <div className="glass-settings-head"><div><span className="glass-overline">PLAYER SETTINGS</span><h2>Settings</h2></div><button type="button" className="glass-settings-close" onClick={() => setSettingsOpen(false)} aria-label="Close settings">×</button></div>
+      {/* Backdrop for the settings drawer. Rendered only while open so it can
+          never swallow clicks on the guide when the drawer is closed, and it
+          gives the remote a click-anywhere-to-dismiss target. */}
+      {settingsOpen && <div className="glass-settings-backdrop" aria-hidden="true" onClick={() => { setSettingsOpen(false); keepMenuOpen(); }} />}
+      <aside id="live-tv-settings" ref={settingsRef} onKeyDown={onSettingsDrawerKeyDown} className={`glass-settings-drawer${settingsOpen ? " is-open" : ""}`} aria-label="Settings" aria-hidden={!settingsOpen} style={{ transform: settingsOpen ? undefined : "translateY(-60px)" }}>
+        <div className="glass-settings-head"><div><span className="glass-overline">PLAYER SETTINGS</span><h2>Settings</h2></div><button type="button" className="glass-settings-close" onClick={closeSettings} aria-label="Close settings">×</button></div>
         <label className="glass-setting-row"><span><b>Stream quality</b><small>Best pins the top HLS level</small></span><select value={quality} onChange={(event) => setQuality(event.target.value as typeof quality)}><option value="max">Best quality</option><option value="auto">Auto</option><option value="1080p">1080p</option><option value="720p">720p</option><option value="480p">480p</option></select></label>
         <button type="button" className="glass-setting-row glass-setting-toggle" aria-pressed={reducedMotion} onClick={() => setReducedMotion((value) => !value)}><span><b>Reduce motion</b><small>Use calmer category transitions</small></span><i className={reducedMotion ? "is-on" : ""} /></button>
         <button type="button" className="glass-setting-row glass-setting-toggle" aria-pressed={highContrast} onClick={() => setHighContrast((value) => !value)}><span><b>High contrast</b><small>Increase guide and card separation</small></span><i className={highContrast ? "is-on" : ""} /></button>
@@ -1107,7 +1751,7 @@ export default function LiveTV() {
       </aside>
 
       <aside className="glass-language-nav" style={{ transform: menuOpen ? undefined : "translateX(-90px)" }}>
-        <button type="button" className="glass-back-home" onClick={() => navigate("/")}>‹ <span>Home</span></button>
+        <button type="button" className="glass-back-home" onClick={() => navigate("/next")}>‹ <span>Home</span></button>
         <div className="glass-section-label">LANGUAGES</div>
         {(["hin", "eng"] as TvLang[]).map((language) => <button key={language} type="button" className={`glass-language-item${lang === language ? " is-active" : ""}`} onClick={() => { setLang(language); selectCategory("Favourites"); }}><span className="glass-language-icon">{language === "hin" ? "अ" : "A"}</span><span>{language === "hin" ? "Hindi" : "English"}</span><small>{language === "hin" ? "हिंदी" : "EN"}</small></button>)}
         <div className="glass-section-label category-label">CATEGORIES</div>
@@ -1116,7 +1760,7 @@ export default function LiveTV() {
       </aside>
 
       <section className="glass-channel-drawer" style={{ transform: menuOpen ? undefined : "translateX(-90px)" }}>
-        <div className="glass-drawer-head"><div><span className="glass-overline">{q ? "UNIVERSAL SEARCH" : selectedCategory.toUpperCase()}</span><h1>{q ? `${searchResults.length} results` : selectedCategory}</h1></div><button type="button" className="glass-menu-toggle" onClick={() => { setMenuOpen((value) => !value); keepMenuOpen(); }}>{menuOpen ? "Hide" : "Menu"}</button></div>
+        <div className="glass-drawer-head"><div><span className="glass-overline">{q ? "UNIVERSAL SEARCH" : selectedCategory.toUpperCase()}</span><h1>{q ? `${searchResults.length} results` : selectedCategory}</h1></div><button type="button" className="glass-menu-toggle" onClick={menuOpen ? closeMenu : keepMenuOpen}>{menuOpen ? "Hide" : "Menu"}</button></div>
         <div className="glass-universal-search"><span>⌕</span><input aria-label="Search channels by name, language, or category" value={search} onChange={(event) => { setSearch(event.target.value); keepMenuOpen(); }} placeholder="Search every channel, language or category" /><kbd>⌘ K</kbd></div>
         <div key={`${selectedCategory}-${categoryRevision}`} className="glass-channel-list category-swap">
           {!q && selectedCategory !== "Favourites" && ytTopPremium(selectedCategory).map(renderPremiumTopCard)}
@@ -1134,21 +1778,8 @@ export default function LiveTV() {
       <div className="glass-footer-hint"><span>← / → <b>switch channel</b></span><span>Space <b>play / pause</b></span><span>{lang === "hin" ? "HINDI" : "ENGLISH"} · {channels.length} CHANNELS</span></div>
       {playerError && <div className="glass-player-error">{playerError}<button type="button" onClick={retryPlayback}>Retry</button>{(premiumCurrent || foreverId) && <a href={premiumCurrent ? `https://www.youtube.com/channel/${premiumCurrent.channelId}/live` : `https://www.youtube.com/watch?v=${foreverId}`} target="_blank" rel="noreferrer" style={{ marginLeft: 2, color: "#fff" }}>Open on YouTube</a>}</div>}
       {listLoading && <div className="glass-loading">Loading {lang === "hin" ? "Hindi" : "English"} channels…</div>}
+      {resolvingKey && !listLoading && <div className="glass-loading">Finding the live stream…</div>}
       {listError && <div className="glass-player-error">{listError}</div>}
     </main>
   );
 }
-
-function dotStyle(color: string): React.CSSProperties {
-  return { width: 8, height: 8, borderRadius: "50%", background: color, display: "inline-block" };
-}
-
-const ctlBtn: React.CSSProperties = {
-  background: "rgba(255,255,255,.1)",
-  color: "#fff",
-  border: "1px solid rgba(255,255,255,.2)",
-  borderRadius: 8,
-  padding: "7px 12px",
-  cursor: "pointer",
-  fontSize: 15
-};

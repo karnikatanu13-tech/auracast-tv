@@ -132,7 +132,13 @@ export async function probeChannel(ch: TvChannel, timeoutMs = 9000): Promise<Pro
   try {
     const res = await fetch(ch.url, { signal: ctrl.signal, redirect: "follow" });
     if (!res.ok) {
-      return { status: "dead", reason: `HTTP ${res.status}` };
+      if (res.status === 401 || res.status === 403) {
+        return { status: "blocked", reason: `HTTP ${res.status}` };
+      }
+      if (res.status === 404 || res.status === 410) {
+        return { status: "dead", reason: `HTTP ${res.status}` };
+      }
+      return { status: "untested", reason: `HTTP ${res.status} (temporary)` };
     }
     const text = (await res.text()).slice(0, 8000).toLowerCase();
     if (!text.includes("#extm3u") && !text.includes("#ext-x-stream-inf")) {
@@ -143,13 +149,8 @@ export async function probeChannel(ch: TvChannel, timeoutMs = 9000): Promise<Pro
     }
     return { status: "playable", reason: "playlist OK" };
   } catch (err: any) {
-    // A failed fetch proves nothing: CORS-blocked or flaky networks throw
-    // even for streams that play fine. Stay "untested" so working channels
-    // are never auto-removed — real playback failure is the ground truth
-    // (it marks dead + auto-advances). Only HTTP errors and bad bodies
-    // above count as definitive.
     if (err?.name === "AbortError") return { status: "untested", reason: "timeout" };
-    return { status: "untested", reason: "probe blocked" };
+    return { status: "untested", reason: "probe blocked (CORS or network)" };
   } finally {
     window.clearTimeout(timer);
   }

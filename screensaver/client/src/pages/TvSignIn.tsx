@@ -56,6 +56,48 @@ const localWallpapers: string[] = [
   "/downloads/wlpr/wolfgang-hasselmann-KhsmX_xEhss-unsplash.jpg"
 ];
 
+const famousTitleIds: string[] = [
+  "tt0944947", "tt0903747", "tt0306414", "tt4574334", "tt0141842",
+  "tt7366338", "tt3032476", "tt8111088", "tt14452776", "tt11280740",
+  "tt0098936", "tt2699128", "tt5753856", "tt2442560", "tt7660850",
+  "tt11198330", "tt3581920", "tt11126994", "tt2356777", "tt1190634",
+  "tt2802850", "tt4158110", "tt5290382", "tt0979432", "tt0106179",
+  "tt0098904", "tt5687612", "tt3230854", "tt2575988", "tt5348176",
+  "tt10919420", "tt13406094", "tt2788316", "tt11016042", "tt13649112",
+  "tt0904208", "tt7016936", "tt5574490", "tt2431438", "tt5580146"
+];
+
+const famousBanners: string[] = famousTitleIds.map(
+  (id) => `https://images.metahub.space/background/medium/${id}/img`
+);
+
+const FAMOUS_BANNER_BATCH = 5;
+
+/**
+ * Membership test for the banner tier. The stage pool is tiered rather than a flat
+ * list, so the source of a URL is decided by shape instead of by which array it
+ * happened to be concatenated from: the 40 verified metahub banners are the stage,
+ * and the local photos under /downloads are the fallback that only comes up when
+ * no banner in the pool is usable.
+ */
+const BANNER_URL = /^https:\/\/images\.metahub\.space\/background\/medium\/tt\d+\/img$/;
+
+function isBanner(src: string): boolean {
+  return BANNER_URL.test(src);
+}
+
+function pickDistinctBanners(count: number, exclude: string[] = []): string[] {
+  const excluded = new Set(exclude);
+  const pool = famousBanners.filter((url) => !excluded.has(url));
+  const candidates = (pool.length >= count ? pool : famousBanners.slice()).slice();
+  const picks: string[] = [];
+  while (picks.length < count && candidates.length > 0) {
+    const index = Math.floor(Math.random() * candidates.length);
+    picks.push(candidates.splice(index, 1)[0]);
+  }
+  return picks;
+}
+
 const STORAGE_KEY = "auracast_wlpr_stats_v2";
 
 function getStoredStats(): Record<string, number> {
@@ -129,6 +171,29 @@ function pickFairRandomPhoto(
   return picked;
 }
 
+/**
+ * Picks the next stage image from the tiered pool.
+ *
+ * The banner tier is tried first and on its own, so the fair randomizer never sees
+ * the local photos while any banner is available. That is what makes the local
+ * images a fallback rather than the default: previously the merged pool was passed
+ * straight through, and with 52 local photos against a 5-banner batch roughly nine
+ * frames in ten were local. The whole pool is only used once the banner tier is
+ * empty or every banner in it is the one already on screen.
+ */
+function pickStagePhoto(
+  pool: string[],
+  currentSrc?: string,
+  statsRef?: React.MutableRefObject<Record<string, number>>
+): string {
+  const banner = pickFairRandomPhoto(
+    pool.filter(isBanner),
+    currentSrc,
+    statsRef
+  );
+  return banner || pickFairRandomPhoto(pool, currentSrc, statsRef);
+}
+
 const weatherDescriptions: Record<number, string> = {
   0: "Clear sky", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast", 45: "Misty", 48: "Misty",
   51: "Light drizzle", 53: "Drizzle", 55: "Heavy drizzle", 61: "Light rain", 63: "Rain", 65: "Heavy rain",
@@ -144,15 +209,31 @@ function formatDate(date: Date) {
 }
 
 export default function TvSignIn() {
-  const [wallpapers, setWallpapers] = useState<string[]>(localWallpapers);
   const statsRef = useRef<Record<string, number>>(getStoredStats());
 
-  // Randomized start on initial render: pickFairRandomPhoto guarantees random starting photo every visit
-  const [layerA, setLayerA] = useState<string>(() =>
-    pickFairRandomPhoto(localWallpapers, undefined, statsRef)
+  // The startup batch is drawn synchronously, before the first paint, so the very
+  // first frames the stage shows are already banners. The previous code seeded both
+  // layers from the local photos and only appended a banner batch after its preload
+  // resolved, which meant the metahub banners were never part of the initial stage
+  // pool at all — every visit opened on a local wallpaper.
+  const [startupBanners] = useState<string[]>(() =>
+    pickDistinctBanners(FAMOUS_BANNER_BATCH)
   );
-  const [layerB, setLayerB] = useState<string>(() =>
-    pickFairRandomPhoto(localWallpapers, layerA, statsRef)
+
+  // Banner tier first, local photos behind it as the fallback tier.
+  const [wallpapers, setWallpapers] = useState<string[]>(() => [
+    ...startupBanners,
+    ...localWallpapers
+  ]);
+
+  // Both layers come off the banner tier, so the crossfade never has to cover a
+  // local-to-banner swap on the opening frame. They stay distinct so the fade is a
+  // real transition rather than a hold on one image.
+  const [layerA, setLayerA] = useState<string>(
+    () => startupBanners[0] ?? pickStagePhoto(localWallpapers, undefined, statsRef)
+  );
+  const [layerB, setLayerB] = useState<string>(
+    () => startupBanners[1] ?? pickStagePhoto(localWallpapers, layerA, statsRef)
   );
   const [activeLayer, setActiveLayer] = useState<"A" | "B">("A");
 
@@ -164,6 +245,12 @@ export default function TvSignIn() {
 
   const wallpapersRef = useRef<string[]>(wallpapers);
   wallpapersRef.current = wallpapers;
+
+  const startupBannersRef = useRef<string[]>(startupBanners);
+
+  // Seeded with the startup batch so the /api/wallpapers merge below cannot evict
+  // the banners the opening frames are already showing.
+  const famousActiveRef = useRef<Set<string>>(new Set(startupBanners));
 
   const isTransitioningRef = useRef<boolean>(false);
   const slideshowTimerRef = useRef<number | null>(null);
@@ -182,7 +269,8 @@ export default function TvSignIn() {
       .then((r) => r.json())
       .then((data) => {
         if (data && Array.isArray(data.wallpapers) && data.wallpapers.length > 0) {
-          setWallpapers(data.wallpapers);
+          const active = Array.from(famousActiveRef.current);
+          setWallpapers([...data.wallpapers.filter((w: string) => !famousActiveRef.current.has(w)), ...active]);
         }
       })
       .catch(() => {});
@@ -196,13 +284,101 @@ export default function TvSignIn() {
     });
   }, [wallpapers]);
 
+  // 2b. Famous-title banner pool: preload a distinct batch invisibly, then rotate
+  useEffect(() => {
+    let cancelled = false;
+    let rotationTimer: number | null = null;
+
+    const applyBatch = (batches: string[][]) => {
+      const loaded = Array.from(new Set(batches.flat()));
+      if (loaded.length === 0) return;
+      famousActiveRef.current = new Set(loaded);
+      setWallpapers((prev) => [
+        ...prev.filter((w) => !famousBanners.includes(w)),
+        ...loaded
+      ]);
+    };
+
+    const preloadBatch = (urls: string[]) =>
+      new Promise<string[]>((resolve) => {
+        const results: string[] = [];
+        let remaining = urls.length;
+        if (remaining === 0) {
+          resolve(results);
+          return;
+        }
+        const done = (ok: boolean, url: string) => {
+          if (ok) results.push(url);
+          remaining -= 1;
+          if (remaining === 0) resolve(results);
+        };
+        urls.forEach((url) => {
+          const img = new Image();
+          const finish = (ok: boolean) => {
+            img.onload = null;
+            img.onerror = null;
+            done(ok, url);
+          };
+          img.onload = () => finish(true);
+          img.onerror = () => finish(false);
+          img.src = url;
+        });
+      });
+
+    const cycle = async (previous: string[]) => {
+      const picks = pickDistinctBanners(FAMOUS_BANNER_BATCH, previous);
+      const loaded = await preloadBatch(picks);
+      if (cancelled) return previous;
+      if (loaded.length === 0) return previous;
+      applyBatch([loaded]);
+      return loaded;
+    };
+
+    // The opening batch is already on screen, so this first pass verifies those
+    // same five rather than swapping in a fresh, unverified set: rotation only
+    // starts once the frames the stage opened with are known to decode. Each later
+    // pass draws a distinct five that excludes the live batch, so consecutive
+    // batches never repeat a banner.
+    preloadBatch(startupBannersRef.current).then((loaded) => {
+      if (cancelled) return;
+
+      // Every banner in the startup batch failed. Drop the banner tier so the
+      // local photos become the stage rather than leaving the stage on dead URLs,
+      // and repaint both buffers now: waiting for the next rotation would hold a
+      // blank ambient screen for a full slideshow interval.
+      if (loaded.length === 0) {
+        famousActiveRef.current = new Set();
+        const locals = wallpapersRef.current.filter((w) => !isBanner(w));
+        setWallpapers(locals);
+        if (locals.length === 0) return;
+        const fallbackA = pickStagePhoto(locals, undefined, statsRef);
+        setLayerA(fallbackA);
+        setLayerB(pickStagePhoto(locals, fallbackA, statsRef));
+        return;
+      }
+
+      applyBatch([loaded]);
+      let active: string[] = loaded;
+      rotationTimer = window.setInterval(() => {
+        cycle(active).then((next) => {
+          if (!cancelled) active = next;
+        });
+      }, 45000);
+    });
+
+    return () => {
+      cancelled = true;
+      if (rotationTimer !== null) window.clearInterval(rotationTimer);
+    };
+  }, []);
+
   // 3. Glitch-Free Dual-Buffer Fade Crossfade Engine
   const transitionToNext = async () => {
     if (isTransitioningRef.current) return;
     isTransitioningRef.current = true;
 
     const currentSrc = currentPhotoRef.current;
-    const nextSrc = pickFairRandomPhoto(wallpapersRef.current, currentSrc, statsRef);
+    const nextSrc = pickStagePhoto(wallpapersRef.current, currentSrc, statsRef);
     if (!nextSrc) {
       isTransitioningRef.current = false;
       return;

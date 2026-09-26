@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PlayerControls, { type QualityOption } from "../components/PlayerControls";
 import { castMedia, castSupported } from "../lib/cast";
 import { csInstallRepo, csSearch, isAndroid } from "../lib/cloudstream";
@@ -15,7 +15,7 @@ import {
   type SubTrack,
   type WatchedEntry,
 } from "../lib/subtitles";
-import { YOUTUBE_API_KEY } from "../lib/ytApi";
+import { ytApiFetch } from "../lib/ytApi";
 import {
   downloadToOffline,
   estimateOfflineUsage,
@@ -43,6 +43,7 @@ import { navigate } from "../lib/navigate";
 import {
   BUILT_IN_INSTALLS,
   WEB_PROVIDERS,
+  bootstrapCuratedRepos,
   installRepoFromUrl,
   loadCustomRepos,
   loadDisabledPlugins,
@@ -80,6 +81,24 @@ interface YtResult {
   live: boolean;
 }
 
+interface ResolvedStream {
+  key: string;
+  title: string;
+  meta: string;
+  badge: string;
+  badgeClass: string;
+  play: () => void;
+}
+
+const TABS: [Tab, string][] = [
+  ["discover", "Discover"],
+  ["movies", "Movies · Archive"],
+  ["series", "Series · Archive"],
+  ["youtube", "YouTube"],
+  ["dailymotion", "Dailymotion"],
+  ["peertube", "PeerTube"],
+];
+
 function parseDuration(iso: string): { text: string; minutes: number } {
   const m = /PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(iso || "");
   if (!m) return { text: "", minutes: 0 };
@@ -91,7 +110,226 @@ function parseDuration(iso: string): { text: string; minutes: number } {
   return { text, minutes: total };
 }
 
+function clockOf(secs: number): string {
+  return `${Math.floor(secs / 3600)}:${String(Math.floor((secs % 3600) / 60)).padStart(2, "0")}:${String(secs % 60).padStart(2, "0")}`;
+}
+
+// Request dedupe for provider reads whose payloads are effectively immutable
+// within a session (catalog top rows, Archive metadata/files). Collapses the
+// duplicate in-flight requests the page used to fire on every tab switch and
+// lets a second visit to the same title skip the network entirely.
+const CACHE_TTL = 5 * 60_000;
+const CACHE_MAX = 32;
+const cache = new Map<string, { at: number; value: Promise<unknown> }>();
+
+function cached<T>(key: string, load: () => Promise<T>, ttl = CACHE_TTL): Promise<T> {
+  const now = Date.now();
+  const hit = cache.get(key);
+  if (hit && now - hit.at < ttl) return hit.value as Promise<T>;
+  const value = load();
+  cache.set(key, { at: now, value });
+  value.catch(() => {
+    if (cache.get(key)?.value === value) cache.delete(key);
+  });
+  if (cache.size > CACHE_MAX + 16) {
+    const stale = Array.from(cache.entries()).sort((a, b) => a[1].at - b[1].at);
+    for (const [k] of stale.slice(0, stale.length - CACHE_MAX)) cache.delete(k);
+  }
+  return value;
+}
+
+const topMovies = () => cached("cine:top:movie", () => catalog("movie", {}));
+const topSeries = () => cached("cine:top:series", () => catalog("series", {}));
+const recentIa = () => cached("ia:recent", () => listRecentIa());
+const iaDetails = (id: string) => cached(`ia:details:${id}`, () => getIaDetails(id));
+const iaFiles = (id: string) => cached(`ia:files:${id}`, () => getIaFiles(id));
+
+// YouTube provider: long-form only (minMins+ or live), embeddable. Module
+// scope: it holds no component state, so every render was rebuilding it.
+async function searchYouTube(q: string, minMins = 15): Promise<YtResult[]> {
+  const params = new URLSearchParams({ part: "snippet", type: "video", maxResults: "12", q: q.trim() });
+  const res = await ytApiFetch(`https://www.googleapis.com/youtube/v3/search?${params.toString()}`);
+  if (!res.ok) throw new Error(`yt search HTTP ${res.status}`);
+  const items = ((await res.json())?.items || []) as any[];
+  const ids = items.map((i) => i.id?.videoId).filter(Boolean).join(",");
+  if (!ids) return [];
+  const vparams = new URLSearchParams({ part: "snippet,status,contentDetails", id: ids });
+  const vres = await ytApiFetch(`https://www.googleapis.com/youtube/v3/videos?${vparams.toString()}`);
+  if (!vres.ok) throw new Error(`yt videos HTTP ${vres.status}`);
+  const out: YtResult[] = [];
+  for (const v of ((await vres.json())?.items || []) as any[]) {
+    if (v.status?.embeddable === false) continue;
+    const live = v.snippet?.liveBroadcastContent === "live";
+    const { text, minutes } = parseDuration(v.contentDetails?.duration || "");
+    if (!live && minutes < minMins) continue;
+    out.push({
+      id: v.id,
+      title: v.snippet?.title || v.id,
+      channel: v.snippet?.channelTitle || "YouTube",
+      thumb: v.snippet?.thumbnails?.medium?.url || v.snippet?.thumbnails?.default?.url || "",
+      duration: live ? "LIVE" : text,
+      minutes,
+      live,
+    });
+  }
+  return out;
+}
+
+// Dailymotion provider: full videos, keyless CORS-open API.
+async function searchDailymotion(q: string): Promise<StreamResult[]> {
+  const params = new URLSearchParams({
+    search: q.trim(),
+    limit: "12",
+    fields: "id,title,duration,thumbnail_480_url",
+    family_filter: "1",
+  });
+  const res = await fetch(`https://api.dailymotion.com/videos?${params.toString()}`);
+  if (!res.ok) throw new Error(`dm HTTP ${res.status}`);
+  const out: StreamResult[] = [];
+  for (const v of (((await res.json())?.list || []) as any[])) {
+    const secs = Number(v.duration || 0);
+    if (secs < 20 * 60) continue;
+    out.push({
+      id: String(v.id),
+      title: String(v.title || v.id),
+      channel: "Dailymotion",
+      thumb: String(v.thumbnail_480_url || ""),
+      duration: clockOf(secs),
+      embed: `https://www.dailymotion.com/embed/video/${v.id}?autoplay=1&mute=1`,
+      provider: "Dailymotion",
+    });
+  }
+  return out;
+}
+
+// PeerTube provider (SepiaSearch index): duration-filtered, embeds.
+async function searchPeertube(q: string): Promise<StreamResult[]> {
+  const params = new URLSearchParams({ search: q.trim(), start: "0", count: "12", sort: "-hotScore", nsfw: "false" });
+  const res = await fetch(`https://sepiasearch.org/api/v1/search/videos?${params.toString()}`);
+  if (!res.ok) throw new Error(`pt HTTP ${res.status}`);
+  const out: StreamResult[] = [];
+  for (const v of (((await res.json())?.data || []) as any[])) {
+    const secs = Number(v.duration || 0);
+    if (secs < 20 * 60 || !v.embedUrl) continue;
+    out.push({
+      id: String(v.uuid || v.id),
+      title: String(v.name || v.uuid),
+      channel: String(v.channel?.displayName || v.account?.displayName || "PeerTube"),
+      thumb: String(v.thumbnailUrl || ""),
+      duration: clockOf(secs),
+      embed: String(v.embedUrl).includes("?") ? `${v.embedUrl}&autoplay=1` : `${v.embedUrl}?autoplay=1`,
+      provider: "PeerTube",
+    });
+  }
+  return out;
+}
+
+// Shimmer tiles for the first paint of a grid. Reuses the existing skeleton
+// classes so no stylesheet change is needed.
+const SKELETON_TILES = ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"].map((k) => (
+  <div key={k} className="cs-card" style={{ pointerEvents: "none" }} aria-hidden="true">
+    <div className="yt-tv-skeleton-thumb" style={{ aspectRatio: "2 / 3" }} />
+    <div className="yt-tv-skeleton-line" style={{ margin: "8px 10px 0" }} />
+  </div>
+));
+
+// ---------------------------------------------------------------------------
+// Back navigation.
+//
+// navigate("/next") used to be the Back button's only behaviour, so leaving
+// Cinema always pushed a fresh /next entry: hitting Back twice from /next
+// stacked duplicate /next entries, and a page behind us that was not /next
+// (Live TV, the storage hub, YouTube) was simply unreachable. Back now steps
+// the real history entry and only falls back to /next when there is nothing
+// usable behind us (deep link into /cinema). The fallback is a replaceState,
+// never a push, so /next can never be duplicated, and a landing on a splash
+// route is rewritten to /next so Back is never a dead end into the intro.
+// ---------------------------------------------------------------------------
+const CINEMA_ROUTE = "/cinema";
+const BACK_FALLBACK_ROUTE = "/next";
+// Splashes are never a Back target: leaving Cinema for an intro screen
+// re-enters the splash flow instead of the page the user was on.
+const NON_BACKABLE_ROUTES = new Set(["/", "/index.html", "/youtube-splash"]);
+const BACKABLE_ROUTES = new Set([
+  "/next",
+  "/tv-signin",
+  "/livetv",
+  "/cinema",
+  "/storage",
+  "/screensaver",
+  "/youtube",
+]);
+// A shell can swallow the history step, so the fallback is re-checked shortly
+// after instead of trusting it.
+const BACK_VERIFY_MS = 1500;
+
+// History entries carry no path (navigate() pushes a null state), so
+// history.length cannot tell a same-document app step from a foreign document
+// that would walk the user out of the app on a deep link. Mirror the routes
+// instead. App.tsx imports every page eagerly, so this module is evaluated at
+// app start and the mirror covers the whole in-app session.
+const visitedAppRoutes: string[] = [];
+// The router canonicalizes routes (trailing slashes, /index.html,
+// /screensaver/*) with replaceState and fires no second popstate, so the mirror
+// normalizes the same way. Without this "/next/" misses BACKABLE_ROUTES and a
+// perfectly good Back degrades into the fallback.
+const normalizeAppPath = (rawPath: string): string => {
+  const path = (rawPath || "/").trim();
+  if (path === "" || path === "/index.html") return "/";
+  const normalized = path.replace(/\/+$/, "") || "/";
+  if (normalized === "/screensaver" || normalized.startsWith("/screensaver/")) return "/screensaver";
+  return normalized;
+};
+// Long sessions walk long stacks; only the nearest entries can ever be a Back
+// target, so the tail is enough.
+const BACK_STACK_LIMIT = 60;
+const rememberAppRoute = (rawPath: string) => {
+  const path = normalizeAppPath(rawPath);
+  if (visitedAppRoutes[visitedAppRoutes.length - 1] !== path) {
+    visitedAppRoutes.push(path);
+    if (visitedAppRoutes.length > BACK_STACK_LIMIT) visitedAppRoutes.shift();
+  }
+};
+if (typeof window !== "undefined") {
+  rememberAppRoute(window.location.pathname);
+  // navigate() announces every in-app move with a popstate; a real history
+  // step (browser/shell Back) arrives the same way.
+  window.addEventListener("popstate", () => rememberAppRoute(window.location.pathname));
+}
+
+// The nearest real page behind this one, or "" when there is nothing usable to
+// return to: Cinema was deep-linked into, or a splash sits right behind us.
+function findPreviousAppRoute(): string {
+  for (let i = visitedAppRoutes.length - 1; i >= 0; i -= 1) {
+    const route = normalizeAppPath(visitedAppRoutes[i]);
+    if (route === CINEMA_ROUTE) continue; // this page is not a destination
+    if (NON_BACKABLE_ROUTES.has(route)) return "";
+    return BACKABLE_ROUTES.has(route) ? route : "";
+  }
+  return "";
+}
+
 const BOOKMARK_KEY = "auracast_cinema_bookmarks";
+
+// Shared favourites convention (same key Live TV uses, ids namespaced with a
+// "fav:" prefix so TV channel ids can never collide with title ids).
+const FAVOURITES_KEY = "auracast_favourites";
+
+function loadFavourites(): string[] {
+  try {
+    const raw = localStorage.getItem(FAVOURITES_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveFavourites(ids: string[]) {
+  try {
+    localStorage.setItem(FAVOURITES_KEY, JSON.stringify(ids));
+  } catch {}
+}
 
 function loadBookmarks(): IaItem[] {
   try {
@@ -113,14 +351,6 @@ export default function Cinema() {
   const [cineLoading, setCineLoading] = useState(false);
   const [iaMatch, setIaMatch] = useState<IaItem | null>(null);
   const [iaMatchState, setIaMatchState] = useState<"idle" | "checking" | "found" | "none">("idle");
-  interface ResolvedStream {
-    key: string;
-    title: string;
-    meta: string;
-    badge: string;
-    badgeClass: string;
-    play: () => void;
-  }
   const [streams, setStreams] = useState<ResolvedStream[]>([]);
   const [streamsState, setStreamsState] = useState<"idle" | "checking" | "done">("idle");
   const [dmResults, setDmResults] = useState<StreamResult[]>([]);
@@ -145,12 +375,18 @@ export default function Cinema() {
   const [disabledPlugins, setDisabledPlugins] = useState<string[]>(() => loadDisabledPlugins());
   const [repoUrl, setRepoUrl] = useState("");
   const [repoBusy, setRepoBusy] = useState(false);
+  // Curated bootstrap, run once on the first extensions visit of a session.
+  const [bootState, setBootState] = useState<"idle" | "loading" | "done">("idle");
+  const [bootError, setBootError] = useState("");
   const [recent, setRecent] = useState<IaItem[]>([]);
+  const [topState, setTopState] = useState<"idle" | "loading" | "done" | "error">("idle");
   const [watched, setWatched] = useState<WatchedEntry[]>(() => loadWatched());
   const [history, setHistory] = useState<string[]>(() => loadSearchHistory());
   const [subs, setSubs] = useState<SubTrack[]>([]);
   const [subIndex, setSubIndex] = useState(-1);
   const [bookmarks, setBookmarks] = useState<IaItem[]>(() => loadBookmarks());
+  const [favourites, setFavourites] = useState<string[]>(() => loadFavourites());
+  const [favOnly, setFavOnly] = useState(false);
   const [downloading, setDownloading] = useState("");
   const [enabled, setEnabled] = useState<Record<string, boolean>>(() => loadEnabledProviders());
   const [menuOpen, setMenuOpen] = useState(true);
@@ -159,6 +395,53 @@ export default function Cinema() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const menuTimerRef = useRef<number | null>(null);
   const progressTimerRef = useRef<number | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
+  // Latest tab without making the search runner depend on `tab`: the mount
+  // effect used to re-run (and re-fetch four providers) on every tab switch.
+  const tabRef = useRef<Tab>("discover");
+  // Monotonic tokens so a slow provider response can never overwrite a newer
+  // one (rapid tab switching, back-then-forward on a title).
+  const searchSeqRef = useRef(0);
+  const detailsSeqRef = useRef(0);
+  const cineSeqRef = useRef(0);
+  const bootedRef = useRef(false);
+  // Back handshake state: "step" = history step in flight, "fix" = fallback
+  // already applied. Empty means no Back is pending.
+  const backIntentRef = useRef<"" | "step" | "fix">("");
+  const backVerifyTimerRef = useRef<number | null>(null);
+  // Curated repo bootstrap: once per session, on the first extensions visit.
+  const bootRepoRef = useRef(false);
+  const topRetryRef = useRef(true);
+  const topSeqRef = useRef(0);
+
+  // O(1) membership: isFav() is called several times per card and the card
+  // grids re-render on every notice, tab and menu tick.
+  const favSet = useMemo(() => new Set(favourites), [favourites]);
+  const bookmarkSet = useMemo(() => new Set(bookmarks.map((b) => b.id)), [bookmarks]);
+  const favVisible = useCallback(
+    <T,>(list: T[], idOf: (entry: T) => string) => (favOnly ? list.filter((entry) => favSet.has(idOf(entry))) : list),
+    [favOnly, favSet]
+  );
+  const isFav = useCallback((id: string) => favSet.has(id), [favSet]);
+  const isBookmarked = useCallback((id: string) => bookmarkSet.has(id), [bookmarkSet]);
+  const searchQuery = query.trim();
+  const discoHits = useMemo(
+    () => ({
+      movie: discoResults.filter((c) => c.type === "movie"),
+      series: discoResults.filter((c) => c.type === "series"),
+    }),
+    [discoResults]
+  );
+  // Curated bootstrap writes into the custom list, and the built-in CSX
+  // entry shares a URL with it, so dedupe by URL (custom wins — it carries
+  // the freshly fetched manifest) instead of concatenating.
+  const repos = useMemo(() => {
+    const byUrl = new Map<string, CustomRepo>();
+    for (const r of BUILT_IN_INSTALLS) byUrl.set(r.url, r);
+    for (const r of customRepos) byUrl.set(r.url, r);
+    return Array.from(byUrl.values());
+  }, [customRepos]);
+  const currentFile = files[qualityIndex];
 
   const keepMenuOpen = useCallback(() => {
     setMenuOpen(true);
@@ -171,87 +454,9 @@ export default function Cinema() {
     return () => {
       if (menuTimerRef.current) window.clearTimeout(menuTimerRef.current);
       if (progressTimerRef.current) window.clearInterval(progressTimerRef.current);
+      if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
     };
   }, [keepMenuOpen]);
-
-  // YouTube provider: long-form only (minMins+ or live), embeddable.
-  const searchYouTube = useCallback(async (q: string, minMins = 15): Promise<YtResult[]> => {
-    const params = new URLSearchParams({ part: "snippet", type: "video", maxResults: "12", q: q.trim(), key: YOUTUBE_API_KEY });
-    const res = await fetch(`https://www.googleapis.com/youtube/v3/search?${params.toString()}`);
-    if (!res.ok) throw new Error(`yt search HTTP ${res.status}`);
-    const items = ((await res.json())?.items || []) as any[];
-    const ids = items.map((i) => i.id?.videoId).filter(Boolean).join(",");
-    if (!ids) return [];
-    const vparams = new URLSearchParams({ part: "snippet,status,contentDetails", id: ids, key: YOUTUBE_API_KEY });
-    const vres = await fetch(`https://www.googleapis.com/youtube/v3/videos?${vparams.toString()}`);
-    if (!vres.ok) throw new Error(`yt videos HTTP ${vres.status}`);
-    const out: YtResult[] = [];
-    for (const v of ((await vres.json())?.items || []) as any[]) {
-      if (v.status?.embeddable === false) continue;
-      const live = v.snippet?.liveBroadcastContent === "live";
-      const { text, minutes } = parseDuration(v.contentDetails?.duration || "");
-      if (!live && minutes < minMins) continue;
-      out.push({
-        id: v.id,
-        title: v.snippet?.title || v.id,
-        channel: v.snippet?.channelTitle || "YouTube",
-        thumb: v.snippet?.thumbnails?.medium?.url || v.snippet?.thumbnails?.default?.url || "",
-        duration: live ? "LIVE" : text,
-        minutes,
-        live,
-      });
-    }
-    return out;
-  }, []);
-
-  // Dailymotion provider: full videos, keyless CORS-open API.
-  const searchDailymotion = useCallback(async (q: string): Promise<StreamResult[]> => {
-    const params = new URLSearchParams({
-      search: q.trim(),
-      limit: "12",
-      fields: "id,title,duration,thumbnail_480_url",
-      family_filter: "1",
-    });
-    const res = await fetch(`https://api.dailymotion.com/videos?${params.toString()}`);
-    if (!res.ok) throw new Error(`dm HTTP ${res.status}`);
-    const out: StreamResult[] = [];
-    for (const v of (((await res.json())?.list || []) as any[])) {
-      const secs = Number(v.duration || 0);
-      if (secs < 20 * 60) continue;
-      out.push({
-        id: String(v.id),
-        title: String(v.title || v.id),
-        channel: "Dailymotion",
-        thumb: String(v.thumbnail_480_url || ""),
-        duration: `${Math.floor(secs / 3600)}:${String(Math.floor((secs % 3600) / 60)).padStart(2, "0")}:${String(secs % 60).padStart(2, "0")}`,
-        embed: `https://www.dailymotion.com/embed/video/${v.id}?autoplay=1&mute=1`,
-        provider: "Dailymotion",
-      });
-    }
-    return out;
-  }, []);
-
-  // PeerTube provider (SepiaSearch index): duration-filtered, embeds.
-  const searchPeertube = useCallback(async (q: string): Promise<StreamResult[]> => {
-    const params = new URLSearchParams({ search: q.trim(), start: "0", count: "12", sort: "-hotScore", nsfw: "false" });
-    const res = await fetch(`https://sepiasearch.org/api/v1/search/videos?${params.toString()}`);
-    if (!res.ok) throw new Error(`pt HTTP ${res.status}`);
-    const out: StreamResult[] = [];
-    for (const v of (((await res.json())?.data || []) as any[])) {
-      const secs = Number(v.duration || 0);
-      if (secs < 20 * 60 || !v.embedUrl) continue;
-      out.push({
-        id: String(v.uuid || v.id),
-        title: String(v.name || v.uuid),
-        channel: String(v.channel?.displayName || v.account?.displayName || "PeerTube"),
-        thumb: String(v.thumbnailUrl || ""),
-        duration: `${Math.floor(secs / 3600)}:${String(Math.floor((secs % 3600) / 60)).padStart(2, "0")}:${String(secs % 60).padStart(2, "0")}`,
-        embed: String(v.embedUrl).includes("?") ? `${v.embedUrl}&autoplay=1` : `${v.embedUrl}?autoplay=1`,
-        provider: "PeerTube",
-      });
-    }
-    return out;
-  }, []);
 
   const playEmbed = (r: StreamResult) => {
     setEmbedSrc({ url: r.embed, title: r.title });
@@ -262,60 +467,70 @@ export default function Cinema() {
   };
 
   const runSearch = useCallback(async (q: string, which?: Tab) => {
-    const t = which || tab;
+    const t = which || tabRef.current;
+    const seq = ++searchSeqRef.current;
+    const live = () => seq === searchSeqRef.current;
+    const clean = q.trim();
     setLoading(true);
     setError("");
-    if (q.trim()) {
+    if (clean) {
       saveSearchHistory(q);
       setHistory(loadSearchHistory());
     }
     try {
       if (t === "discover") {
-        if (!q.trim()) {
+        if (!clean) {
           setDiscoResults([]);
           setTotal(0);
         } else {
           const [m, s] = await Promise.all([catalog("movie", { search: q }), catalog("series", { search: q })]);
+          if (!live()) return;
           setDiscoResults([...m, ...s].slice(0, 36));
           setTotal(m.length + s.length);
         }
       } else if (t === "youtube") {
-        if (!q.trim()) {
+        if (!clean) {
           setYtResults([]);
           setTotal(0);
         } else {
           const r = await searchYouTube(q);
+          if (!live()) return;
           setYtResults(r);
           setTotal(r.length);
         }
       } else if (t === "dailymotion") {
-        if (!q.trim()) {
+        if (!clean) {
           setDmResults([]);
           setTotal(0);
         } else {
           const r = await searchDailymotion(q);
+          if (!live()) return;
           setDmResults(r);
           setTotal(r.length);
         }
       } else if (t === "peertube") {
-        if (!q.trim()) {
+        if (!clean) {
           setPtResults([]);
           setTotal(0);
         } else {
           const r = await searchPeertube(q);
+          if (!live()) return;
           setPtResults(r);
           setTotal(r.length);
         }
       } else if (t === "series") {
-        const r = q.trim() ? await searchSeries(q) : await listPopularSeries();
+        const r = clean ? await searchSeries(q) : await listPopularSeries();
+        if (!live()) return;
         setResults(r.items);
         setTotal(r.total);
       } else {
-        const r = q.trim() ? await searchIa(q) : await listPopularIa();
+        const r = clean ? await searchIa(q) : await listPopularIa();
+        if (!live()) return;
         setResults(r.items);
         setTotal(r.total);
       }
     } catch {
+      if (!live()) return;
       setError(
         t === "youtube"
           ? "YouTube quota or connection failed — try other tabs."
@@ -328,11 +543,12 @@ export default function Cinema() {
       else if (t === "peertube") setPtResults([]);
       else setResults([]);
     } finally {
-      setLoading(false);
+      if (live()) setLoading(false);
     }
-  }, [tab, searchYouTube, searchDailymotion, searchPeertube]);
+  }, []);
 
   const switchTab = (t: Tab) => {
+    tabRef.current = t;
     setTab(t);
     setMode("browse");
     keepMenuOpen();
@@ -350,9 +566,8 @@ export default function Cinema() {
         type: "video",
         maxResults: "1",
         q: `${item.title} ${item.year} trailer`,
-        key: YOUTUBE_API_KEY,
       });
-      const res = await fetch(`https://www.googleapis.com/youtube/v3/search?${params.toString()}`);
+      const res = await ytApiFetch(`https://www.googleapis.com/youtube/v3/search?${params.toString()}`);
       if (!res.ok) throw new Error();
       const vid = (await res.json())?.items?.[0]?.id?.videoId;
       if (!vid) throw new Error();
@@ -457,7 +672,13 @@ export default function Cinema() {
     } catch {}
   }, [mode, item]);
 
+  // Boot exactly once. Kept independent of `runSearch`'s identity on purpose:
+  // a handoff query is consumed from localStorage here, so a second pass
+  // (StrictMode, or the old tab-dependent dep) would wipe it and re-fetch
+  // every provider on each tab switch.
   useEffect(() => {
+    if (bootedRef.current) return;
+    bootedRef.current = true;
     // Handoff from TV home search / My List.
     let initial = "";
     try {
@@ -465,8 +686,9 @@ export default function Cinema() {
       localStorage.removeItem("aura_cinema_query");
     } catch {}
     if (initial) setQuery(initial);
-    runSearch(initial, "discover");
+    tabRef.current = "discover";
     setTab("discover");
+    runSearch(initial, "discover");
     // One-time wipe: all repos uninstalled, all plugins cleared —
     // only the built-in CSX repo remains, everything on.
     try {
@@ -478,13 +700,7 @@ export default function Cinema() {
     } catch {}
     setCustomRepos(loadCustomRepos());
     setDisabledPlugins(loadDisabledPlugins());
-    catalog("movie", {})
-      .then((r) => setDiscoMovies(r))
-      .catch(() => {});
-    catalog("series", {})
-      .then((r) => setDiscoSeries(r))
-      .catch(() => {});
-    listRecentIa()
+    recentIa()
       .then((r) => setRecent(r.items))
       .catch(() => {});
     estimateOfflineUsage()
@@ -502,12 +718,68 @@ export default function Cinema() {
     }
   }, [runSearch]);
 
+  // Curated repo bootstrap, gated on the first extensions visit (a ref, not
+  // state, so re-entering the screen never re-fetches three manifests). Runs
+  // after the mount one-time reset above, so it can't be wiped by it.
+  useEffect(() => {
+    if (mode !== "extensions" || bootRepoRef.current) return;
+    bootRepoRef.current = true;
+    setBootState("loading");
+    setBootError("");
+    bootstrapCuratedRepos()
+      .then((report) => {
+        setCustomRepos(loadCustomRepos());
+        setBootState("done");
+        const ok = report.repos.length;
+        const bad = report.failed.length;
+        if (bad === 0) showNotice(`Curated repos ready — ${ok} updated`);
+        else if (ok === 0) {
+          setBootError(`Could not load curated repos: ${report.failed.map((f) => f.name).join(", ")}. Paste a repo URL below.`);
+          showNotice("Curated repos unreachable — check connection");
+        } else {
+          setBootError(`Not loaded: ${report.failed.map((f) => f.name).join(", ")} (${report.failed.map((f) => f.error).join(", ")}). You can install them again from a URL below.`);
+          showNotice(`${ok} curated repos ready · ${bad} failed`);
+        }
+      })
+      .catch(() => {
+        setBootState("done");
+        setBootError("Could not load curated repos. Check connection, or paste a repo URL below.");
+        showNotice("Curated repos unreachable — check connection");
+      });
+  }, [mode]);
+
+  // Top catalog rails: fetched only once the empty-query view is actually on
+  // screen (a handoff search hides them), both lists in one pass, and served
+  // from the request cache afterwards. Re-armed by typing so clearing the
+  // search retries a failed load. No cleanup guard: a StrictMode double pass
+  // would trip it and strand the rails on the skeleton.
+  useEffect(() => {
+    if (searchQuery) {
+      topRetryRef.current = true;
+      return;
+    }
+    if (topState === "loading" || topState === "done" || !topRetryRef.current) return;
+    topRetryRef.current = false;
+    const seq = ++topSeqRef.current;
+    setTopState("loading");
+    Promise.all([topMovies(), topSeries()])
+      .then(([m, s]) => {
+        if (seq !== topSeqRef.current) return;
+        setDiscoMovies(m);
+        setDiscoSeries(s);
+        setTopState("done");
+      })
+      .catch(() => {
+        if (seq === topSeqRef.current) setTopState("error");
+      });
+  }, [searchQuery, topState]);
+
   // Save-offline queue with progress (real offline via IndexedDB).
   const saveOffline = async () => {
     const f = files[qualityIndex];
     if (!item || !f) return;
     const key = `${item.id}::${f.label}`;
-    if (loadOffline().some((e) => e.id === key)) {
+    if (offline.some((e) => e.id === key)) {
       showNotice("Already saved offline");
       return;
     }
@@ -569,6 +841,17 @@ export default function Cinema() {
     });
   };
 
+  // Favourites (persistent watchlist). Same localStorage key Live TV uses;
+  // ids are namespaced "fav:<kind>:<id>" so the two lists never collide.
+  const toggleFav = (id: string) => {
+    setFavourites((prev) => {
+      const next = prev.includes(id) ? prev.filter((v) => v !== id) : [id, ...prev];
+      saveFavourites(next);
+      return next;
+    });
+    keepMenuOpen();
+  };
+
   const downloadFile = async (url: string, label: string) => {
     if (!item) return;
     setDownloading(label);
@@ -602,45 +885,60 @@ export default function Cinema() {
         return;
       }
     }
+    const seq = ++detailsSeqRef.current;
+    const live = () => seq === detailsSeqRef.current;
+    cineSeqRef.current += 1;
     setCine(null);
+    setCineLoading(false);
+    setError("");
     setItem(it);
     setMode("details");
     setFiles([]);
     setFilesLoading(true);
     keepMenuOpen();
     try {
-      const [details, f] = await Promise.all([getIaDetails(it.id), getIaFiles(it.id)]);
+      // Cached: the free-copy probe already read this title's files.
+      const [details, f] = await Promise.all([iaDetails(it.id), iaFiles(it.id)]);
+      if (!live()) return;
       setItem(details);
       setFiles(f.map((x) => ({ label: x.label, url: x.url })));
       setQualityIndex(0);
       if (f.length === 0) setError("No playable files for this title.");
     } catch {
+      if (!live()) return;
       setError("Could not load this title's files.");
     } finally {
-      setFilesLoading(false);
+      if (live()) setFilesLoading(false);
     }
   };
 
   // Catalog details: full meta + quota-free trailer + free-copy match.
   const openCine = async (type: "movie" | "series", id: string, fallbackTitle?: string) => {
+    const seq = ++cineSeqRef.current;
+    const live = () => seq === cineSeqRef.current;
+    detailsSeqRef.current += 1;
     setItem(null);
     setCine(null);
     setIaMatch(null);
     setIaMatchState("idle");
     setStreams([]);
     setStreamsState("idle");
+    setFilesLoading(false);
+    setError("");
     setMode("details");
     setCineLoading(true);
     keepMenuOpen();
     try {
       const meta = await getCineMeta(type, id);
+      if (!live()) return;
       if (!meta.id) throw new Error();
       setCine(meta);
     } catch {
+      if (!live()) return;
       setError("Could not load this title.");
       setMode("browse");
     } finally {
-      setCineLoading(false);
+      if (live()) setCineLoading(false);
     }
     void fallbackTitle;
   };
@@ -661,6 +959,7 @@ export default function Cinema() {
   // provider links with repo badges.
   const findStreams = async () => {
     if (!cine || streamsState === "checking") return;
+    const seq = cineSeqRef.current;
     setStreamsState("checking");
     try {
       const min = cine.type === "movie" ? 40 : 20;
@@ -670,6 +969,7 @@ export default function Cinema() {
         searchDailymotion(`${base} full movie`),
         searchPeertube(`${base} full movie`),
       ]);
+      if (seq !== cineSeqRef.current) return;
       const out: ResolvedStream[] = [];
       if (yt.status === "fulfilled") {
         for (const r of yt.value.slice(0, 4)) {
@@ -698,9 +998,10 @@ export default function Cinema() {
       setStreams(out.slice(0, 10));
       if (out.length === 0) showNotice("No full uploads found — try trailer");
     } catch {
+      if (seq !== cineSeqRef.current) return;
       showNotice("Stream lookup failed — try trailer");
     } finally {
-      setStreamsState("done");
+      if (seq === cineSeqRef.current) setStreamsState("done");
     }
   };
 
@@ -708,14 +1009,16 @@ export default function Cinema() {
   // files (not just feature_films). Only streamable copies count.
   const checkIaMatch = async () => {
     if (!cine || iaMatchState === "checking" || iaMatchState === "found") return;
+    const seq = cineSeqRef.current;
     setIaMatchState("checking");
     try {
       const hit = await findFreeCopy(cine.name, cine.year || "");
+      if (seq !== cineSeqRef.current) return;
       setIaMatch(hit);
       setIaMatchState(hit ? "found" : "none");
       if (!hit) showNotice("No free copy on Archive for this one");
     } catch {
-      setIaMatchState("none");
+      if (seq === cineSeqRef.current) setIaMatchState("none");
     }
   };
 
@@ -742,6 +1045,78 @@ export default function Cinema() {
       return next;
     });
   };
+
+  const clearBackVerify = useCallback(() => {
+    if (backVerifyTimerRef.current !== null) {
+      window.clearTimeout(backVerifyTimerRef.current);
+      backVerifyTimerRef.current = null;
+    }
+  }, []);
+
+  // /next without a new history entry: the Back target must not be duplicated.
+  const applyBackFallback = useCallback(() => {
+    clearBackVerify();
+    window.history.replaceState(null, "", BACK_FALLBACK_ROUTE);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, [clearBackVerify]);
+
+  // Back returns to the page the user actually came from (TV home, Live TV,
+  // the storage hub, YouTube...). /next is only the fallback for a deep link
+  // or for a splash sitting behind us.
+  const goBack = useCallback(() => {
+    persistProgress();
+    if (!findPreviousAppRoute()) {
+      applyBackFallback();
+      return;
+    }
+    // A real history entry: no duplicate entry is pushed, so the browser's own
+    // Back (and the TV shell's) still steps through pages in order.
+    clearBackVerify();
+    backIntentRef.current = "step";
+    window.history.back();
+    // Back is verified, not trusted. A shell can swallow the step and a deep
+    // link can hide a same-URL entry, so the fallback is re-applied shortly
+    // after in case the popstate below never lands.
+    backVerifyTimerRef.current = window.setTimeout(() => {
+      backVerifyTimerRef.current = null;
+      if (backIntentRef.current !== "step") return;
+      if (normalizeAppPath(window.location.pathname) !== CINEMA_ROUTE) {
+        // The step landed late, but correctly.
+        backIntentRef.current = "";
+        return;
+      }
+      backIntentRef.current = "fix";
+      applyBackFallback();
+    }, BACK_VERIFY_MS);
+  }, [applyBackFallback, clearBackVerify, persistProgress]);
+
+  // Back handshake. Whatever the history step produced, it is repaired to a
+  // real app page: /next when the step did not move us, and /next in place
+  // when it exposed a splash the mirror could not see.
+  useEffect(() => {
+    const handleBackLanding = () => {
+      const intent = backIntentRef.current;
+      if (intent === "") return;
+      const landed = normalizeAppPath(window.location.pathname);
+      if (landed === CINEMA_ROUTE) {
+        // The step did not take us anywhere.
+        backIntentRef.current = "fix";
+        applyBackFallback();
+        return;
+      }
+      clearBackVerify();
+      backIntentRef.current = "";
+      if (!NON_BACKABLE_ROUTES.has(landed)) return;
+      window.history.replaceState(null, "", BACK_FALLBACK_ROUTE);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    };
+
+    window.addEventListener("popstate", handleBackLanding);
+    return () => {
+      window.removeEventListener("popstate", handleBackLanding);
+      clearBackVerify();
+    };
+  }, [applyBackFallback, clearBackVerify]);
 
   const startWatch = (resumeFrom?: number) => {
     if (files.length === 0) return;
@@ -809,16 +1184,17 @@ export default function Cinema() {
 
   const showNotice = (text: string) => {
     setNotice(text);
-    window.setTimeout(() => setNotice(""), 2500);
+    if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => setNotice(""), 2500);
   };
 
-  const src = files[qualityIndex]?.url || "";
+  const src = currentFile?.url || "";
 
   return (
     <main className={`glass-tv-app menu-is-open`} onMouseMove={keepMenuOpen} onTouchStart={keepMenuOpen} style={{ overflowX: "hidden", overflowY: mode === "watch" ? "hidden" : "auto" }}>
       <div className="cs-page">
         <header className="glass-top-nav" style={{ position: "sticky" }}>
-          <button type="button" className="glass-round-button" onClick={() => navigate("/next")} aria-label="Home">‹</button>
+          <button type="button" className="glass-round-button" onClick={goBack} aria-label="Back">‹</button>
           <div className="glass-wordmark">PRANAV <b>CINEMA</b></div>
           <div className="glass-nav-spacer" />
           <button type="button" className={`glass-round-button${mode === "browse" ? " is-active" : ""}`} onClick={() => { setMode("browse"); keepMenuOpen(); }} aria-label="Browse">▦</button>
@@ -826,7 +1202,7 @@ export default function Cinema() {
         </header>
 
         {mode === "browse" && (
-          <section className="cs-browse">
+          <section className="cs-browse" aria-busy={loading || undefined}>
             <div className="glass-universal-search" style={{ margin: "3.6px clamp(4.4px, 4vw, 13.2px) 1.2px" }}>
               <span>⌕</span>
               <input
@@ -934,7 +1310,7 @@ export default function Cinema() {
               </div>
             )}
 
-            {recent.length > 0 && !query.trim() && tab === "movies" && (
+            {recent.length > 0 && !searchQuery && tab === "movies" && (
               <div className="cs-rail">
                 <h3>Recently added</h3>
                 <div className="cs-grid">
@@ -952,9 +1328,17 @@ export default function Cinema() {
             )}
 
             <div className="cs-tabs">
-              {([["discover", "Discover"], ["movies", "Movies · Archive"], ["series", "Series · Archive"], ["youtube", "YouTube"], ["dailymotion", "Dailymotion"], ["peertube", "PeerTube"]] as [Tab, string][]).map(([t, label]) => (
+              {TABS.map(([t, label]) => (
                 <button key={t} type="button" className={`cs-tab${tab === t ? " is-active" : ""}`} onClick={() => switchTab(t)}>{label}</button>
               ))}
+              <button
+                type="button"
+                className={`cs-tab${favOnly ? " is-active" : ""}`}
+                aria-pressed={favOnly}
+                onClick={() => { setFavOnly((v) => !v); keepMenuOpen(); }}
+              >
+                ★ Favourites{favourites.length > 0 ? ` (${favourites.length})` : ""}
+              </button>
             </div>
             <div className="cs-meta-line">
               {loading ? "Loading…" : tab === "youtube"
@@ -971,46 +1355,49 @@ export default function Cinema() {
             {tab === "discover" ? (
             <>
               <div className="cs-rail">
-                <h3>{query.trim() ? "Catalog results" : "Top movies"}</h3>
+                <h3>{searchQuery ? "Catalog results" : "Top movies"}</h3>
                 <div className="cs-grid">
-                  {(query.trim() ? discoResults.filter((c) => c.type === "movie") : discoMovies).map((c) => (
+                  {!searchQuery && topState === "loading" ? SKELETON_TILES : favVisible(searchQuery ? discoHits.movie : discoMovies, (c) => `fav:cine:movie:${c.id}`).map((c) => (
                     <div key={c.id} className="cs-card" role="button" tabIndex={0} onClick={() => openCine("movie", c.id)} onKeyDown={(e) => { if (e.key === "Enter") openCine("movie", c.id); }}>
                       <span className="cs-fallback">{(c.name || "?")[0].toUpperCase()}</span>
                       {c.poster ? <img src={c.poster} alt={c.name} loading="lazy" referrerPolicy="no-referrer" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} /> : null}
                       <span className="cs-badge">Catalog{c.rating ? ` ★${c.rating}` : ""}</span>
                       <b>{c.name}</b>
                       <small>{c.year || ""}</small>
+                      <button type="button" className="cs-remove" style={{ left: "auto", right: 4, color: isFav(`fav:cine:movie:${c.id}`) ? "#ffd34d" : "rgba(255,255,255,.6)" }} aria-label={`${isFav(`fav:cine:movie:${c.id}`) ? "Remove" : "Add"} ${c.name} ${isFav(`fav:cine:movie:${c.id}`) ? "from" : "to"} favourites`} aria-pressed={isFav(`fav:cine:movie:${c.id}`)} onClick={(e) => { e.stopPropagation(); toggleFav(`fav:cine:movie:${c.id}`); }}>{isFav(`fav:cine:movie:${c.id}`) ? "★" : "☆"}</button>
                     </div>
                   ))}
                 </div>
               </div>
               <div className="cs-rail">
-                <h3>{query.trim() ? "Series" : "Top series"}</h3>
+                <h3>{searchQuery ? "Series" : "Top series"}</h3>
                 <div className="cs-grid">
-                  {(query.trim() ? discoResults.filter((c) => c.type === "series") : discoSeries).map((c) => (
+                  {!searchQuery && topState === "loading" ? SKELETON_TILES : favVisible(searchQuery ? discoHits.series : discoSeries, (c) => `fav:cine:series:${c.id}`).map((c) => (
                     <div key={c.id} className="cs-card" role="button" tabIndex={0} onClick={() => openCine("series", c.id)} onKeyDown={(e) => { if (e.key === "Enter") openCine("series", c.id); }}>
                       <span className="cs-fallback">{(c.name || "?")[0].toUpperCase()}</span>
                       {c.poster ? <img src={c.poster} alt={c.name} loading="lazy" referrerPolicy="no-referrer" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} /> : null}
                       <span className="cs-badge">Catalog{c.rating ? ` ★${c.rating}` : ""}</span>
                       <b>{c.name}</b>
                       <small>{c.year || ""}</small>
+                      <button type="button" className="cs-remove" style={{ left: "auto", right: 4, color: isFav(`fav:cine:series:${c.id}`) ? "#ffd34d" : "rgba(255,255,255,.6)" }} aria-label={`${isFav(`fav:cine:series:${c.id}`) ? "Remove" : "Add"} ${c.name} ${isFav(`fav:cine:series:${c.id}`) ? "from" : "to"} favourites`} aria-pressed={isFav(`fav:cine:series:${c.id}`)} onClick={(e) => { e.stopPropagation(); toggleFav(`fav:cine:series:${c.id}`); }}>{isFav(`fav:cine:series:${c.id}`) ? "★" : "☆"}</button>
                     </div>
                   ))}
                 </div>
               </div>
-              {!loading && query.trim() && discoResults.length === 0 && !error && <div className="glass-empty-state"><strong>No signal found</strong><small>Try another title.</small></div>}
+              {!loading && searchQuery && discoResults.length === 0 && !error && <div className="glass-empty-state"><strong>No signal found</strong><small>Try another title.</small></div>}
             </>
             ) : tab === "movies" || tab === "series" ? (
             <div className="cs-rail">
-              <h3>{query.trim() ? "Results" : tab === "series" ? "Classic TV" : "Most downloaded classics"}</h3>
+              <h3>{searchQuery ? "Results" : tab === "series" ? "Classic TV" : "Most downloaded classics"}</h3>
               <div className="cs-grid">
-                {results.map((r) => (
+                {favVisible(results, (r) => `fav:ia:${r.id}`).map((r) => (
                   <div key={r.id} className="cs-card" role="button" tabIndex={0} onClick={() => openDetails(r)} onKeyDown={(e) => { if (e.key === "Enter") openDetails(r); }}>
                     <span className="cs-fallback">{(r.title || "?")[0].toUpperCase()}</span>
                     <img src={r.poster} alt={r.title} loading="lazy" referrerPolicy="no-referrer" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
                     <span className="cs-badge">Archive</span>
                     <b>{r.title}</b>
                     <small>{r.year || "Classic"}</small>
+                    <button type="button" className="cs-remove" style={{ left: "auto", right: 4, color: isFav(`fav:ia:${r.id}`) ? "#ffd34d" : "rgba(255,255,255,.6)" }} aria-label={`${isFav(`fav:ia:${r.id}`) ? "Remove" : "Add"} ${r.title} ${isFav(`fav:ia:${r.id}`) ? "from" : "to"} favourites`} aria-pressed={isFav(`fav:ia:${r.id}`)} onClick={(e) => { e.stopPropagation(); toggleFav(`fav:ia:${r.id}`); }}>{isFav(`fav:ia:${r.id}`) ? "★" : "☆"}</button>
                   </div>
                 ))}
               </div>
@@ -1018,38 +1405,71 @@ export default function Cinema() {
             </div>
             ) : tab === "youtube" ? (
             <div className="cs-rail">
-              <h3>{query.trim() ? "Long videos (15+ min)" : "Search YouTube above"}</h3>
+              <h3>{searchQuery ? "Long videos (15+ min)" : "Search YouTube above"}</h3>
               <div className="cs-grid">
-                {ytResults.map((r) => (
+                {favVisible(ytResults, (r) => `fav:yt:${r.id}`).map((r) => (
                   <div key={r.id} className="cs-card" role="button" tabIndex={0} onClick={() => playYtResult(r)} onKeyDown={(e) => { if (e.key === "Enter") playYtResult(r); }}>
                     <span className="cs-fallback">{(r.title || "?")[0].toUpperCase()}</span>
                     {r.thumb ? <img src={r.thumb} alt={r.title} loading="lazy" referrerPolicy="no-referrer" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} /> : null}
                     <span className="cs-badge cs-badge-yt">YouTube · {r.duration}</span>
                     <b>{r.title}</b>
                     <small>{r.channel}</small>
+                    <button type="button" className="cs-remove" style={{ left: "auto", right: 4, color: isFav(`fav:yt:${r.id}`) ? "#ffd34d" : "rgba(255,255,255,.6)" }} aria-label={`${isFav(`fav:yt:${r.id}`) ? "Remove" : "Add"} ${r.title} ${isFav(`fav:yt:${r.id}`) ? "from" : "to"} favourites`} aria-pressed={isFav(`fav:yt:${r.id}`)} onClick={(e) => { e.stopPropagation(); toggleFav(`fav:yt:${r.id}`); }}>{isFav(`fav:yt:${r.id}`) ? "★" : "☆"}</button>
                   </div>
                 ))}
               </div>
-              {!loading && ytResults.length === 0 && !error && <div className="glass-empty-state"><strong>{query.trim() ? "No long videos found" : "Type a title to search YouTube"}</strong><small>Shorts and clips are filtered out.</small></div>}
+              {!loading && ytResults.length === 0 && !error && <div className="glass-empty-state"><strong>{searchQuery ? "No long videos found" : "Type a title to search YouTube"}</strong><small>Shorts and clips are filtered out.</small></div>}
             </div>
             ) : null}
             {(tab === "dailymotion" || tab === "peertube") && (
             <div className="cs-rail">
-              <h3>{query.trim() ? `Full videos (20+ min) · ${tab === "dailymotion" ? "Dailymotion" : "PeerTube"}` : `Search ${tab === "dailymotion" ? "Dailymotion" : "PeerTube"} above`}</h3>
+              <h3>{searchQuery ? `Full videos (20+ min) · ${tab === "dailymotion" ? "Dailymotion" : "PeerTube"}` : `Search ${tab === "dailymotion" ? "Dailymotion" : "PeerTube"} above`}</h3>
               <div className="cs-grid">
-                {(tab === "dailymotion" ? dmResults : ptResults).map((r) => (
+                {favVisible(tab === "dailymotion" ? dmResults : ptResults, (r) => `fav:${r.provider === "Dailymotion" ? "dm" : "pt"}:${r.id}`).map((r) => (
                   <div key={r.provider + r.id} className="cs-card" role="button" tabIndex={0} onClick={() => playEmbed(r)} onKeyDown={(e) => { if (e.key === "Enter") playEmbed(r); }}>
                     <span className="cs-fallback">{(r.title || "?")[0].toUpperCase()}</span>
                     {r.thumb ? <img src={r.thumb} alt={r.title} loading="lazy" referrerPolicy="no-referrer" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} /> : null}
                     <span className={`cs-badge ${r.provider === "Dailymotion" ? "cs-badge-dm" : "cs-badge-pt"}`}>{r.provider} · {r.duration}</span>
                     <b>{r.title}</b>
                     <small>{r.channel}</small>
+                    <button
+                      type="button"
+                      className="cs-remove"
+                      style={{ left: "auto", right: 4, color: isFav(`fav:${r.provider === "Dailymotion" ? "dm" : "pt"}:${r.id}`) ? "#ffd34d" : "rgba(255,255,255,.6)" }}
+                      aria-label={`${isFav(`fav:${r.provider === "Dailymotion" ? "dm" : "pt"}:${r.id}`) ? "Remove" : "Add"} ${r.title} ${isFav(`fav:${r.provider === "Dailymotion" ? "dm" : "pt"}:${r.id}`) ? "from" : "to"} favourites`}
+                      aria-pressed={isFav(`fav:${r.provider === "Dailymotion" ? "dm" : "pt"}:${r.id}`)}
+                      onClick={(e) => { e.stopPropagation(); toggleFav(`fav:${r.provider === "Dailymotion" ? "dm" : "pt"}:${r.id}`); }}
+                    >
+                      {isFav(`fav:${r.provider === "Dailymotion" ? "dm" : "pt"}:${r.id}`) ? "★" : "☆"}
+                    </button>
                   </div>
                 ))}
               </div>
-              {!loading && (tab === "dailymotion" ? dmResults : ptResults).length === 0 && !error && <div className="glass-empty-state"><strong>{query.trim() ? "Nothing long enough found" : "Type a title to search"}</strong><small>Only 20+ minute videos are listed.</small></div>}
+              {!loading && (tab === "dailymotion" ? dmResults : ptResults).length === 0 && !error && <div className="glass-empty-state"><strong>{searchQuery ? "Nothing long enough found" : "Type a title to search"}</strong><small>Only 20+ minute videos are listed.</small></div>}
             </div>
             )}
+            {favOnly && favourites.length === 0 && (
+              <div className="glass-empty-state">
+                <strong>No favourites yet</strong>
+                <small>Tap ☆ on any title to keep it here — saved on this device.</small>
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Entrance state: openCine() blanks item + cine while the meta
+            request is in flight, which used to render nothing at all. */}
+        {mode === "details" && !item && !cine && (
+          <section className="cs-details" aria-busy="true">
+            <div className="cs-details-hero">
+              <div className="yt-tv-skeleton-thumb" style={{ width: "min(240px,38vw)", aspectRatio: "2 / 3" }} aria-hidden="true" />
+              <div>
+                <span className="glass-overline">CATALOG</span>
+                <h1>Loading…</h1>
+                <div className="yt-tv-skeleton-line" style={{ width: "min(420px, 60%)" }} aria-hidden="true" />
+                <p className="cs-hint">Fetching title details…</p>
+              </div>
+            </div>
           </section>
         )}
 
@@ -1084,8 +1504,18 @@ export default function Cinema() {
                   >
                     📱 CloudStream
                   </button>
-                  <button type="button" className="tv-secondary" onClick={() => item && toggleBookmark(item)}>{item && bookmarks.some((b) => b.id === item.id) ? "★ In My List" : "☆ My List"}</button>
-                  <button type="button" className="tv-secondary" aria-label={`Download ${files[qualityIndex]?.label || "video"}`} disabled={files.length === 0 || downloading !== ""} onClick={() => downloadFile(files[qualityIndex]?.url || "", files[qualityIndex]?.label || "video")}>{downloading ? `Saving ${downloading}…` : `⬇ ${files[qualityIndex]?.label || "Download"}`}</button>
+                  <button type="button" className="tv-secondary" onClick={() => item && toggleBookmark(item)}>{item && isBookmarked(item.id) ? "★ In My List" : "☆ My List"}</button>
+                  {item && (
+                    <button
+                      type="button"
+                      className="tv-secondary"
+                      aria-pressed={isFav(`fav:ia:${item.id}`)}
+                      onClick={() => item && toggleFav(`fav:ia:${item.id}`)}
+                    >
+                      {isFav(`fav:ia:${item.id}`) ? "★ Favourites" : "☆ Favourites"}
+                    </button>
+                  )}
+                  <button type="button" className="tv-secondary" aria-label={`Download ${currentFile?.label || "video"}`} disabled={files.length === 0 || downloading !== ""} onClick={() => currentFile && downloadFile(currentFile.url, currentFile.label)}>{downloading ? `Saving ${downloading}…` : `⬇ ${currentFile?.label || "Download"}`}</button>
                   <button type="button" className="tv-secondary" aria-label="Save video for offline viewing" disabled={files.length === 0 || dlProgress !== null} onClick={saveOffline}>{dlProgress ? `Saving ${dlProgress.pct}%` : "💾 Offline"}</button>
                   <button type="button" className="tv-secondary" onClick={() => { setMode("browse"); keepMenuOpen(); }}>Back</button>
                 </div>
@@ -1138,7 +1568,15 @@ export default function Cinema() {
                     className="tv-secondary"
                     onClick={() => toggleBookmark({ id: `cine:${cine.type}:${cine.id}`, title: cine.name, year: cine.year, description: cine.description || "", poster: cine.poster })}
                   >
-                    {bookmarks.some((b) => b.id === `cine:${cine.type}:${cine.id}`) ? "★ In My List" : "☆ My List"}
+                    {isBookmarked(`cine:${cine.type}:${cine.id}`) ? "★ In My List" : "☆ My List"}
+                  </button>
+                  <button
+                    type="button"
+                    className="tv-secondary"
+                    aria-pressed={isFav(`fav:cine:${cine.type}:${cine.id}`)}
+                    onClick={() => toggleFav(`fav:cine:${cine.type}:${cine.id}`)}
+                  >
+                    {isFav(`fav:cine:${cine.type}:${cine.id}`) ? "★ Favourites" : "☆ Favourites"}
                   </button>
                   <button type="button" className="tv-secondary" onClick={() => { setMode("browse"); keepMenuOpen(); }}>Back</button>
                 </div>
@@ -1225,7 +1663,7 @@ export default function Cinema() {
               <PlayerControls
                 videoRef={videoRef}
                 title={item?.title || "Now playing"}
-                subtitle={files[qualityIndex]?.label}
+                subtitle={currentFile?.label}
                 qualities={files}
                 qualityIndex={qualityIndex}
                 onQualityChange={changeQuality}
@@ -1234,11 +1672,17 @@ export default function Cinema() {
                 subtitles={subs}
                 subIndex={subIndex}
                 onSubIndex={setSubIndex}
+                subSize={prefs.subSize}
+                onSubSize={(size) => updatePrefs({ subSize: size })}
                 onUploadSub={(f) => {
                   subFileToTrack(f)
                     .then((t) => {
-                      setSubs((prev) => [...prev, t]);
-                      setSubIndex(subs.length);
+                      // Functional append: the render-time `subs.length` was
+                      // stale when two tracks landed in the same tick.
+                      setSubs((prev) => {
+                        setSubIndex(prev.length);
+                        return [...prev, t];
+                      });
                       showNotice(`Subtitles: ${t.label}`);
                     })
                     .catch(() => showNotice("Could not read that subtitle file"));
@@ -1246,14 +1690,16 @@ export default function Cinema() {
                 onUrlSub={(u) => {
                   subUrlToTrack(u)
                     .then((t) => {
-                      setSubs((prev) => [...prev, t]);
-                      setSubIndex(subs.length);
+                      setSubs((prev) => {
+                        setSubIndex(prev.length);
+                        return [...prev, t];
+                      });
                       showNotice(`Subtitles: ${t.label}`);
                     })
                     .catch(() => showNotice("Could not load subtitles from URL"));
                 }}
                 onCast={() => {
-                  const url = files[qualityIndex]?.url;
+                  const url = currentFile?.url;
                   if (!url) return;
                   if (!castSupported()) {
                     showNotice("Casting needs Chrome on the same Wi-Fi");
@@ -1272,8 +1718,13 @@ export default function Cinema() {
           <section className="cs-browse">
             <div className="cs-rail">
               <h3>Installed repos · all plugins on</h3>
-              <p className="cs-hint">Pre-installed out of the box. Toggle individual plugins; .cs3 plugins execute in the Android app.</p>
-              {[...BUILT_IN_INSTALLS, ...customRepos].map((r) => (
+              <p className="cs-hint">
+                {bootState === "loading"
+                  ? "Refreshing curated repos…"
+                  : "Pre-installed out of the box. Toggle individual plugins; .cs3 plugins execute in the Android app."}
+              </p>
+              {bootError && <div className="glass-player-error" style={{ position: "static" }}>{bootError}</div>}
+              {repos.map((r) => (
                 <div key={r.url} className="cs-repo">
                   <div style={{ flex: 1 }}>
                     <b>{r.name}</b>

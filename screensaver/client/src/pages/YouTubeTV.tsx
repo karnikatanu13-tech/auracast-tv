@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -37,7 +38,8 @@ import {
   X
 } from "lucide-react";
 import React, { useEffect, useRef, useState } from "react";
-import { YOUTUBE_API_KEY, isYtApiPaused } from "../lib/ytApi";
+import { navigate } from "../lib/navigate";
+import { YOUTUBE_API_KEY, isYtApiPaused, ytApiFetch } from "../lib/ytApi";
 
 export interface YtVideo {
   id: string;
@@ -186,6 +188,44 @@ function formatViews(cnt?: string | number) {
   return num ? num + " views" : "Popular";
 }
 
+// YouTube IFrame API error codes → actionable copy. Unknown codes still get a
+// message so the player never sits on a silent, unexplained failure.
+function describeEmbedError(raw?: unknown): string {
+  const code =
+    typeof raw === "number"
+      ? raw
+      : typeof raw === "string" && /^\d+$/.test(raw)
+      ? Number(raw)
+      : typeof raw === "object" && raw !== null && typeof (raw as { code?: unknown }).code === "number"
+      ? (raw as { code: number }).code
+      : -1;
+  const reason = typeof raw === "string" ? raw.toLowerCase() : "";
+
+  if (code === 101 || code === 150 || reason.includes("embedding")) {
+    return "The creator has blocked playback outside YouTube for this video. Retry, pick another video, or open it in the YouTube app.";
+  }
+  if (code === 100) {
+    return "This video is unavailable — it was removed, made private, or has ended. Pick another video or open it in the YouTube app.";
+  }
+  if (code === 2) {
+    return "This video has an invalid or unsupported playback request. Retry, pick another video, or open it in the YouTube app.";
+  }
+  if (code === 5) {
+    return "The YouTube player hit a playback error. Retry, or open this video in the YouTube app.";
+  }
+  return `This video could not be played here (error ${code >= 0 ? code : "unknown"}). Retry, pick another video, or open it in the YouTube app.`;
+}
+
+// Grace period before a silent embed (blocked / private / removed) is treated
+// as failed. Long enough for slow networks, short enough to feel responsive.
+const PLAYER_WATCHDOG_MS = 12000;
+// A Back step is verified this long after history.back(): TV shells and deep
+// links can swallow it, and a swallowed Back must not look like a dead button.
+const BACK_VERIFY_MS = 1500;
+// A Short that has not produced an iframe load in this long is reported as a
+// failed embed instead of leaving a black frame with no way out.
+const SHORTS_LOAD_TIMEOUT_MS = 15000;
+
 const DYNAMIC_CATEGORIES = [
   { label: "All", id: "" },
   { label: "Live Now", id: "live" },
@@ -212,6 +252,70 @@ const DYNAMIC_DISCOVERY_SEEDS = [
   "Hindi stories documentary history",
   "Supercars track day review hindi"
 ];
+
+// ---------------------------------------------------------------------------
+// BACK STACK (which app page the user really came from)
+//
+// App.tsx imports this page, so the mirror below lives for the whole session
+// and records every route the router pushes. History entries themselves carry
+// no path (navigate() pushes a null state), so history.length cannot tell a
+// same-document app step from a foreign document that would walk the user out
+// of the app on a deep link.
+// ---------------------------------------------------------------------------
+const YOUTUBE_ROUTE = "/youtube";
+const TV_HOME_ROUTE = "/next";
+// Splashes are never a Back target: leaving YouTube for an intro screen
+// re-enters the splash flow instead of the page the user was on.
+const NON_BACKABLE_ROUTES = new Set(["/", "/index.html", "/youtube-splash"]);
+const BACKABLE_ROUTES = new Set([
+  "/next",
+  "/tv-signin",
+  "/livetv",
+  "/cinema",
+  "/storage",
+  "/screensaver"
+]);
+
+const visitedAppRoutes: string[] = [];
+// The router canonicalizes routes (trailing slashes, /index.html, /screensaver/*)
+// with replaceState and fires no second popstate, so the mirror normalizes the
+// same way. Without this "/next/" misses BACKABLE_ROUTES and a perfectly good
+// Back degrades into a jump to the fallback.
+const normalizeAppPath = (rawPath: string): string => {
+  const path = (rawPath || "/").trim();
+  if (path === "" || path === "/index.html") return "/";
+  const normalized = path.replace(/\/+$/, "") || "/";
+  if (normalized === "/screensaver" || normalized.startsWith("/screensaver/")) return "/screensaver";
+  return normalized;
+};
+// Long sessions walk long stacks; only the nearest entries can ever be a Back
+// target, so the tail is enough.
+const BACK_STACK_LIMIT = 60;
+const rememberAppRoute = (rawPath: string) => {
+  const path = normalizeAppPath(rawPath);
+  if (visitedAppRoutes[visitedAppRoutes.length - 1] !== path) {
+    visitedAppRoutes.push(path);
+    if (visitedAppRoutes.length > BACK_STACK_LIMIT) visitedAppRoutes.shift();
+  }
+};
+if (typeof window !== "undefined") {
+  rememberAppRoute(window.location.pathname);
+  // navigate() announces every in-app move with a popstate; a real history
+  // step (browser/shell Back) arrives the same way.
+  window.addEventListener("popstate", () => rememberAppRoute(window.location.pathname));
+}
+
+// The nearest real page behind this one, or "" when there is nothing usable to
+// return to: YouTube was deep-linked into, or a splash sits right behind us.
+function findPreviousAppRoute(): string {
+  for (let i = visitedAppRoutes.length - 1; i >= 0; i -= 1) {
+    const route = normalizeAppPath(visitedAppRoutes[i]);
+    if (route === YOUTUBE_ROUTE) continue; // this page is not a destination
+    if (NON_BACKABLE_ROUTES.has(route)) return "";
+    return BACKABLE_ROUTES.has(route) ? route : "";
+  }
+  return "";
+}
 
 export default function YouTubeTV() {
   const [activeNav, setActiveNav] = useState("Home");
@@ -283,7 +387,18 @@ export default function YouTubeTV() {
     }
   });
 
-  // Watch-time driven suggestions & top creators
+  // Favourites / watchlist. Same localStorage key Live TV uses; ids are
+  // namespaced "fav:yt:<videoId>" so TV channel ids never collide.
+  const [favourites, setFavourites] = useState<string[]>(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem("auracast_favourites") || "[]");
+      return Array.isArray(parsed) ? parsed.filter((v: unknown): v is string => typeof v === "string") : [];
+    } catch {
+      return [];
+    }
+  });
+  const [watchlistOnly, setWatchlistOnly] = useState<boolean>(false);
+
   const [watchtimeTopic, setWatchtimeTopic] = useState<string>("");
   const [topWatchedChannel, setTopWatchedChannel] = useState<string>("");
   const [watchtimeSuggestions, setWatchtimeSuggestions] = useState<YtVideo[]>([]);
@@ -297,6 +412,14 @@ export default function YouTubeTV() {
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [currentSessionWatchSec, setCurrentSessionWatchSec] = useState<number>(0);
   const [autoplay, setAutoplay] = useState<boolean>(true);
+  // Autoplay frozen at the moment a video is opened. The embed src is built
+  // from it, so tracking the live toggle would rewrite the iframe src on every
+  // toggle and reload (re-seek) the video the user is watching.
+  const [autoplayOnLoad, setAutoplayOnLoad] = useState<boolean>(true);
+  // The embed is always created muted (browsers only allow muted autoplay);
+  // these are the user's real audio choices, applied to the live player.
+  const [playerMuted, setPlayerMuted] = useState<boolean>(true);
+  const [playerVolume, setPlayerVolume] = useState<number>(1);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Player controls state (CC, Speed, Quality)
@@ -309,15 +432,133 @@ export default function YouTubeTV() {
   // Controls Visibility: Visible by default! (No auto-disappearing bug)
   const [showControls, setShowControls] = useState<boolean>(true);
 
+  // Embed resilience: an embed-blocked / removed video still fires onLoad and
+  // reports nothing, so playback is verified by a bounded watchdog plus the
+  // player's own error messages. playerAttempt remounts the iframe on Retry.
+  const [playerError, setPlayerError] = useState<string>("");
+  const [playerErrorKind, setPlayerErrorKind] = useState<"load" | "player" | "watchdog" | "">("");
+  const [playerAttempt, setPlayerAttempt] = useState<number>(0);
+  // True once the player has reported real progress: a later PAUSED state is
+  // then the user's choice, not a dead embed, so the watchdog stays disarmed.
+  const playerProgressRef = useRef<boolean>(false);
+
+  // Shorts embed resilience: a Short that never loads must not leave a black
+  // frame, so the load itself is bounded and the failure is recoverable.
+  const [shortsError, setShortsError] = useState<string>("");
+  const [shortsAttempt, setShortsAttempt] = useState<number>(0);
+  const shortsIframeLoadedRef = useRef<boolean>(false);
+  const shortsLoadTimerRef = useRef<number | null>(null);
+  const clearShortsLoadTimer = () => {
+    if (shortsLoadTimerRef.current !== null) {
+      window.clearTimeout(shortsLoadTimerRef.current);
+      shortsLoadTimerRef.current = null;
+    }
+  };
+  const handleShortsLoaded = () => {
+    shortsIframeLoadedRef.current = true;
+    clearShortsLoadTimer();
+    if (shortsError) setShortsError("");
+  };
+  const handleShortsRetry = () => {
+    setShortsError("");
+    shortsIframeLoadedRef.current = false;
+    setShortsAttempt((n) => n + 1);
+  };
+
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const autoplayRef = useRef(autoplay);
   autoplayRef.current = autoplay;
+
+  const playerWatchdogRef = useRef<number | null>(null);
+  const retryButtonRef = useRef<HTMLButtonElement | null>(null);
+  const clearPlayerWatchdog = () => {
+    if (playerWatchdogRef.current !== null) {
+      window.clearTimeout(playerWatchdogRef.current);
+      playerWatchdogRef.current = null;
+    }
+  };
+  // A real playback signal (progress tick, play/pause change) proves the embed
+  // is alive, so the watchdog is disarmed and any error overlay is dismissed.
+  const markPlayerAlive = () => {
+    clearPlayerWatchdog();
+    playerProgressRef.current = true;
+    setPlayerError("");
+    setPlayerErrorKind("");
+  };
+  const failPlayer = (kind: "load" | "player" | "watchdog", message: string) => {
+    clearPlayerWatchdog();
+    // A failed embed is never worth showing in the 20%-wide miniplayer: the
+    // recovery actions only exist in the full modal.
+    setIsMiniplayer(false);
+    setPlayerErrorKind(kind);
+    setPlayerError(message);
+  };
+  const handleIframeLoaded = () => {
+    // The document loading is not proof of playback — blocked embeds load
+    // fine — so only a load-path failure is cleared here.
+    if (playerErrorKind === "load") markPlayerAlive();
+    // Every load restarts muted (required for autoplay to be allowed at all);
+    // the user's audio choice is re-applied on top so a video switch never
+    // silently loses the unmute or drops the volume.
+    applyAudioState(playerMuted, playerVolume);
+    // Autoplay can still be refused (browser policy, low-power mode). Re-assert
+    // play so a healthy video starts instead of sitting on a still frame — but
+    // only when autoplay is on, otherwise the toggle would be a lie.
+    if (isPlaying && autoplayOnLoad) sendPlayerCommand("playVideo");
+  };
+  // Every video switch starts from a clean slate: no stale error copy, no
+  // leftover failure kind that would let the next load prove playback.
+  const resetPlayerError = () => {
+    clearPlayerWatchdog();
+    playerProgressRef.current = false;
+    setPlayerError("");
+    setPlayerErrorKind("");
+  };
+  const handleRetryPlayer = () => {
+    resetPlayerError();
+    setPlayerAttempt((n) => n + 1);
+  };
+
+  // ---------------------------------------------------------------------------
+  // BACK HANDSHAKE
+  // ""      no Back step in flight
+  // "step"  history.back() issued, waiting for the popstate it should produce
+  // "fix"   the step missed and TV home is being substituted for it
+  // ---------------------------------------------------------------------------
+  const backIntentRef = useRef<"" | "step" | "fix">("");
+  const backVerifyTimerRef = useRef<number | null>(null);
+  const clearBackVerify = () => {
+    if (backVerifyTimerRef.current !== null) {
+      window.clearTimeout(backVerifyTimerRef.current);
+      backVerifyTimerRef.current = null;
+    }
+  };
+
+  // ---------------------------------------------------------------------------
+  // NEXT-TRACK WARMING
+  // The next video in the playlist is warmed once per selection: the embed
+  // origin is preconnected and its thumbnail is fetched so the switch is
+  // instant, and a thin entry (one restored from localStorage) is hydrated
+  // ahead of time. Every step is keyed by id/url, so re-renders, re-selection
+  // and re-entrant calls can never duplicate a request.
+  // ---------------------------------------------------------------------------
+  const embedOriginWarmedRef = useRef<boolean>(false);
+  const warmedNextIdRef = useRef<string>("");
+  const warmingIdsRef = useRef<Set<string>>(new Set());
+  const warmedHydrationIdsRef = useRef<Set<string>>(new Set());
+  const warmedThumbnailsRef = useRef<Set<string>>(new Set());
 
   const currentPlaylistRef = useRef(currentPlaylist);
   currentPlaylistRef.current = currentPlaylist;
 
   const playingIndexRef = useRef(playingIndex);
   playingIndexRef.current = playingIndex;
+  // Live mirror of the open player for the message handler: the Shorts embed
+  // speaks the same postMessage protocol and must not drive the full player.
+  const playingVideoIdRef = useRef<string>("");
+  useEffect(() => {
+    playingVideoIdRef.current = playingVideo?.id || "";
+  }, [playingVideo]);
 
   const toastTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const pageScrollRef = useRef<HTMLDivElement | null>(null);
@@ -379,7 +620,7 @@ export default function YouTubeTV() {
     try {
       const chunk = missing.slice(0, 50);
       const url = `https://www.googleapis.com/youtube/v3/channels?part=snippet&id=${chunk.join(",")}&key=${YOUTUBE_API_KEY}`;
-      const res = await fetch(url);
+      const res = await ytApiFetch(url);
       if (!res.ok) return;
       const data = await res.json();
       if (data && data.items) {
@@ -438,7 +679,7 @@ export default function YouTubeTV() {
     try {
       const idsParam = Array.from(new Set(videoIds)).slice(0, 50).join(",");
       const url = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics,liveStreamingDetails&id=${idsParam}&key=${YOUTUBE_API_KEY}`;
-      const res = await fetch(url);
+      const res = await ytApiFetch(url);
       if (!res.ok) return [];
       const data = await res.json();
       if (!data || !data.items) return [];
@@ -527,7 +768,7 @@ export default function YouTubeTV() {
         ? `&pageToken=${homeMpPageTokenRef.current}`
         : "";
       const url = `https://www.googleapis.com/youtube/v3/videos?part=id&chart=mostPopular&regionCode=IN&maxResults=${maxResults}${tokenParam}&key=${YOUTUBE_API_KEY}`;
-      const res = await fetch(url);
+      const res = await ytApiFetch(url);
       if (!res.ok) return [];
       const data = await res.json();
       if (data?.nextPageToken) homeMpPageTokenRef.current = data.nextPageToken;
@@ -710,7 +951,7 @@ export default function YouTubeTV() {
         query
       )}&type=video&videoDuration=medium&relevanceLanguage=hi&regionCode=IN&key=${YOUTUBE_API_KEY}`;
 
-      const res = await fetch(url);
+      const res = await ytApiFetch(url);
       if (!res.ok) return;
       const data = await res.json();
       if (data && data.items) {
@@ -761,7 +1002,7 @@ export default function YouTubeTV() {
         query
       )}${tokenParam}&relevanceLanguage=hi&regionCode=IN&key=${YOUTUBE_API_KEY}`;
 
-      const res = await fetch(url);
+      const res = await ytApiFetch(url);
       if (!res.ok) return keepToken;
       const data = await res.json();
       const ids = (data?.items || []).map((i: any) => i.id?.videoId).filter(Boolean);
@@ -877,7 +1118,7 @@ export default function YouTubeTV() {
         query + " shorts"
       )}&type=video&videoDuration=short&relevanceLanguage=hi&regionCode=IN&key=${YOUTUBE_API_KEY}`;
 
-      const shortsRes = await fetch(shortsUrl);
+      const shortsRes = await ytApiFetch(shortsUrl);
       if (shortsRes.ok) {
         const sData = await shortsRes.json();
         if (sData && sData.items) {
@@ -918,7 +1159,7 @@ export default function YouTubeTV() {
         query + " shorts"
       )}&type=video&videoDuration=short&relevanceLanguage=hi&regionCode=IN${tokenParam}&key=${YOUTUBE_API_KEY}`;
 
-      const res = await fetch(url);
+      const res = await ytApiFetch(url);
       if (!res.ok) return;
       const data = await res.json();
       if (data?.nextPageToken) shortsPageTokenRef.current = data.nextPageToken;
@@ -1030,6 +1271,30 @@ export default function YouTubeTV() {
     };
   }, [activeNav, activeShortIdx, shortsCache]);
 
+  // A Short failure belongs to the Short it happened on: moving on (or out)
+  // clears it so the next Short starts clean.
+  useEffect(() => {
+    setShortsError("");
+  }, [activeNav, activeShortIdx, shortsAttempt]);
+
+  // Bounded Short load. A Short that never delivers an iframe load is reported
+  // as a failed embed with recovery actions instead of a silent black frame.
+  // Deps are the surface, not the cache: appending upcoming Shorts must not
+  // re-arm the timer against an iframe that has already loaded.
+  useEffect(() => {
+    if (activeNav !== "Shorts" || !shortsCache[activeShortIdx]) return;
+    shortsIframeLoadedRef.current = false;
+    clearShortsLoadTimer();
+    shortsLoadTimerRef.current = window.setTimeout(() => {
+      shortsLoadTimerRef.current = null;
+      if (shortsIframeLoadedRef.current) return;
+      setShortsError(
+        "This Short could not be loaded. It may be private, removed, or refuse playback outside YouTube. Retry, try the next Short, or open it in the YouTube app."
+      );
+    }, SHORTS_LOAD_TIMEOUT_MS);
+    return clearShortsLoadTimer;
+  }, [activeNav, activeShortIdx, shortsAttempt]);
+
   // Auto clear shorts cache when closing/leaving Shorts tab
   useEffect(() => {
     if (activeNav !== "Shorts") {
@@ -1084,8 +1349,8 @@ export default function YouTubeTV() {
       )}&order=${order}&type=video&relevanceLanguage=hi&regionCode=IN&key=${YOUTUBE_API_KEY}`;
 
       const [resA, resB] = await Promise.allSettled([
-        fetch(urlA).then((r) => (r.ok ? r.json() : null)),
-        fetch(urlB).then((r) => (r.ok ? r.json() : null))
+        ytApiFetch(urlA).then((r) => (r.ok ? r.json() : null)),
+        ytApiFetch(urlB).then((r) => (r.ok ? r.json() : null))
       ]);
 
       if (resA.status === "fulfilled" && resA.value?.nextPageToken) {
@@ -1249,7 +1514,7 @@ export default function YouTubeTV() {
         query
       )}&order=${order}&pageToken=${pageToken}&type=video&relevanceLanguage=hi&regionCode=IN&key=${YOUTUBE_API_KEY}`;
 
-      const sRes = await fetch(searchUrl);
+      const sRes = await ytApiFetch(searchUrl);
       if (sRes.ok) {
         const sData = await sRes.json();
         if (sData && sData.items) {
@@ -1398,8 +1663,8 @@ export default function YouTubeTV() {
       )}&order=${order}&type=video&relevanceLanguage=hi&regionCode=IN&key=${YOUTUBE_API_KEY}`;
 
       const [resA, resB] = await Promise.allSettled([
-        fetch(urlA).then((r) => (r.ok ? r.json() : null)),
-        fetch(urlB).then((r) => (r.ok ? r.json() : null))
+        ytApiFetch(urlA).then((r) => (r.ok ? r.json() : null)),
+        ytApiFetch(urlB).then((r) => (r.ok ? r.json() : null))
       ]);
 
       if (resA.status === "fulfilled" && resA.value?.nextPageToken) {
@@ -1478,7 +1743,7 @@ export default function YouTubeTV() {
       let url = "";
       if (!formatId.includes(" ")) {
         url = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics,liveStreamingDetails&chart=mostPopular&videoCategoryId=${formatId}&regionCode=IN&relevanceLanguage=hi&maxResults=24&key=${YOUTUBE_API_KEY}`;
-        const res = await fetch(url);
+        const res = await ytApiFetch(url);
         if (res.ok) {
           const data = await res.json();
           if (data && data.items) {
@@ -1494,7 +1759,7 @@ export default function YouTubeTV() {
         const searchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=24&q=${encodeURIComponent(
           formatId
         )}&type=video&regionCode=IN&relevanceLanguage=hi&key=${YOUTUBE_API_KEY}`;
-        const sRes = await fetch(searchUrl);
+        const sRes = await ytApiFetch(searchUrl);
         if (sRes.ok) {
           const sData = await sRes.json();
           if (sData && sData.items) {
@@ -1529,10 +1794,67 @@ export default function YouTubeTV() {
   const handlePlayPause = () => {
     if (isPlaying) {
       sendPlayerCommand("pauseVideo");
+      // Pausing is a deliberate choice, never a playback failure: a paused
+      // video must not trip the watchdog while the user thinks.
+      clearPlayerWatchdog();
       setIsPlaying(false);
     } else {
       sendPlayerCommand("playVideo");
       setIsPlaying(true);
+    }
+  };
+
+  // Push an audio state to the live embed. Volume 0 is expressed as mute,
+  // because the iframe API reports a silent player as unmuted-at-0 and the
+  // volume icon would otherwise contradict the mute state.
+  const applyAudioState = (muted: boolean, volume: number) => {
+    const vol = Math.min(1, Math.max(0, volume));
+    sendPlayerCommand("setVolume", [vol]);
+    if (muted || vol === 0) sendPlayerCommand("muteVideo");
+    else sendPlayerCommand("unMute");
+  };
+
+  const setAudio = (muted: boolean, volume: number) => {
+    const vol = Math.min(1, Math.max(0, volume));
+    setPlayerVolume(vol);
+    setPlayerMuted(muted || vol === 0);
+    applyAudioState(muted, vol);
+  };
+
+  const toggleMute = () => {
+    const nextMuted = !playerMuted;
+    setAudio(nextMuted, nextMuted ? playerVolume : playerVolume || 1);
+    triggerToast(nextMuted ? "Muted" : `Volume ${Math.round(playerVolume * 100)}%`);
+  };
+
+  // Volume stepper. From a muted player, any step starts at 0 so Up always
+  // raises it to an audible level instead of jumping straight to the old
+  // remembered volume.
+  const nudgeVolume = (delta: number) => {
+    const base = playerMuted ? 0 : playerVolume;
+    const next = Math.min(1, Math.max(0, base + delta));
+    setAudio(next === 0, next);
+    triggerToast(next === 0 ? "Muted" : `Volume ${Math.round(next * 100)}%`);
+  };
+
+  // Autoplay toggle. Turning it on while paused starts playback through the
+  // live player (no reload); turning it off leaves the current video running
+  // and only governs whether the next video starts by itself.
+  const handleToggleAutoplay = () => {
+    const next = !autoplay;
+    setAutoplay(next);
+    if (!playingVideo) {
+      triggerToast(`Autoplay ${next ? "ON" : "OFF"}`);
+      return;
+    }
+    if (next) {
+      if (!isPlaying) {
+        sendPlayerCommand("playVideo");
+        setIsPlaying(true);
+      }
+      triggerToast("Autoplay ON — next video will start automatically");
+    } else {
+      triggerToast("Autoplay OFF — next video will not start automatically");
     }
   };
 
@@ -1588,12 +1910,15 @@ export default function YouTubeTV() {
     const list = playlist && playlist.length > 0 ? playlist : homeFeed;
     const idx = list.findIndex((v) => v.id === video.id);
 
+    resetPlayerError();
     setPlayingVideo(video);
     setCurrentPlaylist(list);
     setPlayingIndex(idx >= 0 ? idx : 0);
     setCurrentTime(0);
     setCurrentSessionWatchSec(0);
-    setIsPlaying(true);
+    // The embed is opened muted and only starts by itself when Autoplay is ON.
+    setAutoplayOnLoad(autoplayRef.current);
+    setIsPlaying(autoplayRef.current);
     setShowControls(true);
   };
 
@@ -1623,11 +1948,13 @@ export default function YouTubeTV() {
       const nextVid = list[nextIdx];
       syncWatchRecord(nextVid, 2);
       resumeStartRef.current = resolveResume(nextVid);
+      resetPlayerError();
       setPlayingIndex(nextIdx);
       setPlayingVideo(nextVid);
       setCurrentTime(0);
       setCurrentSessionWatchSec(0);
-      setIsPlaying(true);
+      setAutoplayOnLoad(autoplayRef.current);
+      setIsPlaying(autoplayRef.current);
       setShowControls(true);
     } else {
       loadMoreFeed().then((loadedCount) => {
@@ -1636,11 +1963,13 @@ export default function YouTubeTV() {
           const nextVid = latestFeed[nextIdx];
           syncWatchRecord(nextVid, 2);
           resumeStartRef.current = resolveResume(nextVid);
+          resetPlayerError();
           setPlayingIndex(nextIdx);
           setPlayingVideo(nextVid);
           setCurrentTime(0);
           setCurrentSessionWatchSec(0);
-          setIsPlaying(true);
+          setAutoplayOnLoad(autoplayRef.current);
+          setIsPlaying(autoplayRef.current);
           setShowControls(true);
         }
       });
@@ -1661,21 +1990,174 @@ export default function YouTubeTV() {
     const prevVid = list[prevIdx];
     syncWatchRecord(prevVid, 2);
     resumeStartRef.current = resolveResume(prevVid);
+    resetPlayerError();
     setPlayingIndex(prevIdx);
     setPlayingVideo(prevVid);
     setCurrentTime(0);
     setCurrentSessionWatchSec(0);
-    setIsPlaying(true);
+    setAutoplayOnLoad(autoplayRef.current);
+    setIsPlaying(autoplayRef.current);
     setShowControls(true);
   };
+
+  // Bounded playback watchdog. An embed-blocked, private or removed video
+  // loads the iframe fine and then reports nothing at all, so without this
+  // the modal would sit blank forever. Any progress tick disarms it.
+  useEffect(() => {
+    clearPlayerWatchdog();
+    if (!playingVideo) return;
+    playerWatchdogRef.current = window.setTimeout(() => {
+      playerWatchdogRef.current = null;
+      failPlayer(
+        "watchdog",
+        "This video is not playing. It may block embedding, be private, or have been removed by the creator."
+      );
+    }, PLAYER_WATCHDOG_MS);
+    return clearPlayerWatchdog;
+  }, [playingVideo, playerAttempt]);
+
+  // Remote/keyboard users need focus on the recovery action, not on a dead frame.
+  useEffect(() => {
+    if (playerError) retryButtonRef.current?.focus();
+  }, [playerError]);
+
+  // ---------------------------------------------------------------------------
+  // WARM THE NEXT SELECTED VIDEO (once per selection, never twice)
+  // ---------------------------------------------------------------------------
+  const warmNextVideo = (next: YtVideo) => {
+    if (!embedOriginWarmedRef.current) {
+      embedOriginWarmedRef.current = true;
+      try {
+        const link = document.createElement("link");
+        link.rel = "preconnect";
+        link.href = "https://www.youtube-nocookie.com";
+        document.head.appendChild(link);
+      } catch {}
+    }
+
+    if (next.thumbnail && !warmedThumbnailsRef.current.has(next.thumbnail)) {
+      warmedThumbnailsRef.current.add(next.thumbnail);
+      try {
+        const img = new Image();
+        img.decoding = "async";
+        img.src = next.thumbnail;
+      } catch {}
+    }
+
+    // A track restored from localStorage can lack real metadata. Hydrating it
+    // now means Next never waits on a request — and the id guards below make
+    // sure a repeated or overlapping warm cannot ask twice.
+    const needsHydration = !next.duration || (!next.durationSeconds && !next.isLive);
+    if (!needsHydration) return;
+    if (warmedHydrationIdsRef.current.has(next.id) || warmingIdsRef.current.has(next.id)) return;
+    warmedHydrationIdsRef.current.add(next.id);
+    warmingIdsRef.current.add(next.id);
+    hydrateVideoBatch([next.id]).then((vids) => {
+      warmingIdsRef.current.delete(next.id);
+      const fresh = vids[0];
+      if (!fresh) return;
+      setCurrentPlaylist((prev) => prev.map((v) => (v.id === fresh.id ? { ...v, ...fresh } : v)));
+    });
+  };
+
+  // Warm the track that follows the current one. The id guard lives in a ref,
+  // so re-renders, a re-selection and playlist swaps cannot re-fire it.
+  useEffect(() => {
+    if (!playingVideo) return;
+    const next = currentPlaylistRef.current[playingIndexRef.current + 1];
+    if (!next || next.id === playingVideo.id) return;
+    if (next.id === warmedNextIdRef.current) return;
+    warmedNextIdRef.current = next.id;
+    warmNextVideo(next);
+  }, [playingVideo, currentPlaylist, playingIndex]);
+
+  // Back returns to the page the user actually came from (TV home, Cinema,
+  // Live TV...). /next is only the fallback for a deep link — or a splash
+  // behind us — where no real app page exists to go back to.
+  const goBackToPreviousPage = () => {
+    if (playingVideo && currentSessionWatchSec > 0) {
+      syncWatchRecord(playingVideo, currentSessionWatchSec);
+    }
+    resetPlayerError();
+    setPlayingVideo(null);
+    setIsMiniplayer(false);
+
+    if (!findPreviousAppRoute()) {
+      navigate(TV_HOME_ROUTE);
+      return;
+    }
+
+    // A real history entry: no duplicate entry is pushed, so the browser's own
+    // Back (and the TV shell's) still steps through pages in order.
+    clearBackVerify();
+    backIntentRef.current = "step";
+    window.history.back();
+    // Back is verified, not trusted. A shell can swallow the step and a deep
+    // link can hide a same-URL entry, so the fallback is re-applied shortly
+    // after in case the popstate below never lands.
+    backVerifyTimerRef.current = window.setTimeout(() => {
+      backVerifyTimerRef.current = null;
+      if (backIntentRef.current !== "step") return;
+      if (normalizeAppPath(window.location.pathname) !== YOUTUBE_ROUTE) {
+        // The step landed late, but correctly.
+        backIntentRef.current = "";
+        return;
+      }
+      backIntentRef.current = "fix";
+      navigate(TV_HOME_ROUTE);
+    }, BACK_VERIFY_MS);
+  };
+
+  // Back handshake. Whatever the history step produced, it is repaired to a
+  // real app page: TV home when the step did not move us, and TV home in place
+  // when it exposed a splash that the mirror could not see.
+  useEffect(() => {
+    const handleBackLanding = () => {
+      const intent = backIntentRef.current;
+      if (intent === "") return;
+      const landed = normalizeAppPath(window.location.pathname);
+      if (landed === YOUTUBE_ROUTE) {
+        // The step did not take us anywhere.
+        clearBackVerify();
+        backIntentRef.current = "fix";
+        navigate(TV_HOME_ROUTE);
+        return;
+      }
+      clearBackVerify();
+      backIntentRef.current = "";
+      if (!NON_BACKABLE_ROUTES.has(landed)) return;
+      window.history.replaceState(null, "", TV_HOME_ROUTE);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    };
+
+    window.addEventListener("popstate", handleBackLanding);
+    return () => {
+      window.removeEventListener("popstate", handleBackLanding);
+      clearBackVerify();
+    };
+  }, []);
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
       try {
+        // Nothing to steer: the only other embed on the page is Shorts, whose
+        // ENDED/PROGRESS messages would otherwise hijack this player.
+        if (!playingVideoIdRef.current) return;
         const data = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
+        if (data && (data.event === "onError" || data.event === "error")) {
+          failPlayer("player", describeEmbedError(data.info ?? data.reason ?? data.code));
+          return;
+        }
         if (data && data.event === "onStateChange") {
-          if (data.info === 1) setIsPlaying(true);
-          if (data.info === 2) setIsPlaying(false);
+          if (data.info === 1) {
+            markPlayerAlive();
+            setIsPlaying(true);
+          }
+          if (data.info === 2) {
+            // A pause after real progress is the user's choice, not a failure.
+            if (playerProgressRef.current) clearPlayerWatchdog();
+            setIsPlaying(false);
+          }
           if (data.info === 0) {
             if (autoplayRef.current) {
               triggerToast("Autoplaying next video...");
@@ -1683,8 +2165,11 @@ export default function YouTubeTV() {
             }
           }
         }
-        if (data && data.info && typeof data.info.currentTime === "number") {
+        if (data && data.info && typeof data.info === "object" && typeof data.info.currentTime === "number") {
           setCurrentTime(Math.floor(data.info.currentTime));
+          // A 0-second tick only proves the frame is up, not that playback
+          // works — only real progress (or a PLAYING state) clears a failure.
+          if (data.info.currentTime > 0 || data.info.playerState === 1) markPlayerAlive();
         }
       } catch {}
     };
@@ -1698,17 +2183,23 @@ export default function YouTubeTV() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement) return;
 
-      if (e.key === "Escape") {
+      if (e.key === "Escape" || e.key === "BrowserBack" || e.key === "GoBack") {
         if (speedMenuOpen || qualityMenuOpen) {
           setSpeedMenuOpen(false);
           setQualityMenuOpen(false);
         } else if (isMiniplayer) {
           setIsMiniplayer(false);
         } else if (playingVideo) {
+          resetPlayerError();
           setPlayingVideo(null);
         } else if (searchOpen) {
           setSearchOpen(false);
+        } else {
+          // Nothing left to dismiss: Back leaves YouTube for the page behind it.
+          goBackToPreviousPage();
         }
+      } else if ((e.key === "b" || e.key === "B") && !playingVideo) {
+        goBackToPreviousPage();
       } else if (e.key === "h" || e.key === "H") {
         if (playingVideo) {
           setShowControls((prev) => !prev);
@@ -1736,6 +2227,14 @@ export default function YouTubeTV() {
       } else if ((e.key === "p" || e.key === "P") && playingVideo) {
         e.preventDefault();
         playPrevVideo();
+      } else if (e.key === "ArrowUp" && playingVideo) {
+        e.preventDefault();
+        nudgeVolume(0.1);
+      } else if (e.key === "ArrowDown" && playingVideo) {
+        e.preventDefault();
+        nudgeVolume(-0.1);
+      } else if ((e.key === "v" || e.key === "V") && playingVideo) {
+        toggleMute();
       } else if (e.key === "ArrowDown" && !playingVideo && activeNav === "Shorts") {
         e.preventDefault();
         handleNextShort();
@@ -1747,7 +2246,7 @@ export default function YouTubeTV() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [playingVideo, isMiniplayer, searchOpen, isPlaying, currentTime, ccEnabled, speedMenuOpen, qualityMenuOpen, showControls, activeNav]);
+  }, [playingVideo, isMiniplayer, searchOpen, isPlaying, currentTime, ccEnabled, speedMenuOpen, qualityMenuOpen, showControls, activeNav, playerMuted, playerVolume]);
 
   // Toggle Like
   const toggleLike = (video: YtVideo) => {
@@ -1760,6 +2259,22 @@ export default function YouTubeTV() {
       localStorage.setItem("aura_yt_liked", JSON.stringify(nextLiked));
     } catch {}
     triggerToast(exists ? "Removed from Liked" : "Saved to Liked videos ♥");
+  };
+
+  // Toggle watchlist (persistent favourites, shared "auracast_favourites" key)
+  const favId = (videoId: string) => `fav:yt:${videoId}`;
+  const isFav = (videoId: string) => favourites.includes(favId(videoId));
+  const toggleFav = (video: YtVideo) => {
+    const id = favId(video.id);
+    const exists = favourites.includes(id);
+    setFavourites((prev) => {
+      const next = exists ? prev.filter((v) => v !== id) : [id, ...prev];
+      try {
+        localStorage.setItem("auracast_favourites", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    triggerToast(exists ? "Removed from Watchlist" : "Added to Watchlist ★");
   };
 
   // ---------------------------------------------------------------------------
@@ -1788,8 +2303,8 @@ export default function YouTubeTV() {
       )}&key=${YOUTUBE_API_KEY}`;
 
       const [liveRes, genRes] = await Promise.all([
-        fetch(liveSearchUrl).catch(() => null),
-        fetch(generalSearchUrl).catch(() => null)
+        ytApiFetch(liveSearchUrl).catch(() => null),
+        ytApiFetch(generalSearchUrl).catch(() => null)
       ]);
 
       const liveIdSet = new Set<string>();
@@ -1886,7 +2401,7 @@ export default function YouTubeTV() {
               aria-current={activeNav === label ? "page" : undefined}
               onClick={() => {
                 if (label === "Living Room") {
-                  window.location.href = "/tv";
+                  navigate("/next");
                   return;
                 }
                 setActiveNav(label);
@@ -1902,6 +2417,25 @@ export default function YouTubeTV() {
 
         {/* Right Actions */}
         <div className="yt-tv-actions">
+          {/* Back: returns to the page behind YouTube, /next only as fallback */}
+          <button
+            type="button"
+            onClick={goBackToPreviousPage}
+            aria-label="Back to previous page"
+            title="Back to previous page (B or Esc)"
+            style={{
+              width: "auto",
+              padding: "0 14px",
+              gap: "6px",
+              fontSize: "12px",
+              fontWeight: 600,
+              color: "rgba(255,255,255,0.85)"
+            }}
+          >
+            <ChevronLeft size={19} aria-hidden="true" />
+            Back
+          </button>
+
           {/* Refresh Feed Button */}
           <button
             type="button"
@@ -1990,8 +2524,87 @@ export default function YouTubeTV() {
               {label}
             </button>
           ))}
+          <button
+            className={watchlistOnly ? "is-active" : ""}
+            type="button"
+            aria-label="Show watchlist videos"
+            aria-pressed={watchlistOnly}
+            onClick={() => setWatchlistOnly((prev) => !prev)}
+          >
+            ★ Watchlist{favourites.length > 0 ? ` (${favourites.length})` : ""}
+          </button>
         </div>
       )}
+
+      {/* Watchlist (compact favourites view — resolved from videos already loaded) */}
+      {activeNav !== "Shorts" && watchlistOnly && (() => {
+        const pool: YtVideo[] = [];
+        const seen = new Set<string>();
+        for (const v of [...bannerVideos, ...searchResults, ...liveNewsVideos, ...homeFeed, ...shortsFeed]) {
+          if (!isFav(v.id) || seen.has(v.id)) continue;
+          seen.add(v.id);
+          pool.push(v);
+        }
+        return (
+          <section className="yt-tv-section">
+            <div className="yt-tv-section-head">
+              <h2>★ My Watchlist ({pool.length})</h2>
+            </div>
+            {pool.length === 0 ? (
+              <p className="yt-tv-empty-note" style={{ color: "#aaa", padding: "4px 8px" }}>
+                No watchlisted videos in this feed yet. Tap the ★ in the player to keep one here.
+              </p>
+            ) : (
+              <div className="yt-tv-card-row">
+                {pool.slice(0, 24).map((video) => (
+                  <button
+                    key={`fav-${video.id}`}
+                    className="yt-tv-card"
+                    type="button"
+                    aria-label={`Watch watchlisted video ${video.title} by ${video.channelTitle}`}
+                    onClick={() => playVideo(video, pool)}
+                  >
+                    <div className="yt-tv-thumb" style={{ backgroundImage: `url("${video.thumbnail}")` }}>
+                      <span className="yt-tv-thumb-play">
+                        <Play size={16} fill="currentColor" />
+                      </span>
+                      {video.isLive ? (
+                        <span className="yt-tv-live-badge">
+                          <span className="yt-tv-live-dot" /> LIVE
+                        </span>
+                      ) : (
+                        <span className="yt-tv-duration-badge">{video.duration || ""}</span>
+                      )}
+                    </div>
+                    <div className="yt-tv-card-meta">
+                      <div className="yt-tv-avatar-circle">
+                        {video.channelAvatar ? (
+                          <img
+                            className="yt-tv-avatar-img"
+                            src={video.channelAvatar}
+                            alt={video.channelTitle}
+                            onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+                          />
+                        ) : (
+                          (video.channelTitle || "Y")[0].toUpperCase()
+                        )}
+                      </div>
+                      <div className="yt-tv-meta-body">
+                        <h3 className="yt-tv-video-title">{video.title}</h3>
+                        <div className="yt-tv-channel-name">{video.channelTitle}</div>
+                        <div className="yt-tv-meta-details">
+                          <span className="yt-tv-views">{video.views || "Watchlist"}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="yt-tv-divider" />
+          </section>
+        );
+      })()}
 
       {/* Dynamic Sleek AI Hero Carousel Banner (15 Videos, 5s Auto-scroll, Nav Buttons) */}
       {activeNav === "Home" && bannerVideos.length > 0 && (() => {
@@ -2458,12 +3071,93 @@ export default function YouTubeTV() {
               <div className="yt-tv-shorts-container" style={{ height: "calc(100% - 28px)", maxHeight: "4300px" }}>
                 <div className="yt-tv-shorts-viewport">
                   <iframe
-                    key={shortsCache[activeShortIdx].id}
-                    src={`https://www.youtube-nocookie.com/embed/${shortsCache[activeShortIdx].id}?autoplay=1&enablejsapi=1&loop=1&playlist=${shortsCache[activeShortIdx].id}&rel=0`}
+                    key={`${shortsCache[activeShortIdx].id}-${shortsAttempt}`}
+                    src={`https://www.youtube-nocookie.com/embed/${shortsCache[activeShortIdx].id}?autoplay=1&mute=1&playsinline=1&enablejsapi=1&loop=1&playlist=${shortsCache[activeShortIdx].id}&rel=0`}
                     title={shortsCache[activeShortIdx].title}
                     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                     allowFullScreen
+                    onLoad={handleShortsLoaded}
+                    onError={() =>
+                      setShortsError(
+                        "This Short could not be loaded. Check the connection, then retry or skip to the next Short."
+                      )
+                    }
                   />
+                  {shortsError && (
+                    <div
+                      role="alert"
+                      style={{
+                        position: "absolute",
+                        inset: 0,
+                        zIndex: 4,
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "14px",
+                        padding: "0 10%",
+                        textAlign: "center",
+                        background: "rgba(0,0,0,0.92)",
+                        color: "#fff"
+                      }}
+                    >
+                      <AlertTriangle size={34} color="#ff1f2d" aria-hidden="true" />
+                      <div>
+                        <h3 style={{ margin: "0 0 8px", fontSize: "16px", fontWeight: 700 }}>
+                          Short unavailable
+                        </h3>
+                        <p
+                          aria-live="polite"
+                          style={{
+                            margin: 0,
+                            maxWidth: "560px",
+                            fontSize: "13px",
+                            lineHeight: 1.5,
+                            color: "rgba(255,255,255,0.78)"
+                          }}
+                        >
+                          {shortsError}
+                        </p>
+                      </div>
+                      <div
+                        className="yt-tv-player-cluster"
+                        style={{ flexWrap: "wrap", justifyContent: "center" }}
+                      >
+                        <button
+                          type="button"
+                          className="yt-tv-ctrl-btn primary"
+                          onClick={handleShortsRetry}
+                          title="Reload this Short"
+                        >
+                          <RefreshCw size={14} /> Retry
+                        </button>
+                        <button
+                          type="button"
+                          className="yt-tv-ctrl-btn"
+                          onClick={handleNextShort}
+                          title="Skip to the next Short"
+                        >
+                          <SkipForward size={14} /> Next Short
+                        </button>
+                        <button
+                          type="button"
+                          className="yt-tv-ctrl-btn"
+                          onClick={() => openInYouTubeApp(shortsCache[activeShortIdx].id)}
+                          title="Open in the YouTube TV app"
+                        >
+                          <Play size={14} fill="currentColor" /> Open in YouTube
+                        </button>
+                        <button
+                          type="button"
+                          className="yt-tv-ctrl-btn"
+                          onClick={() => setActiveNav("Home")}
+                          title="Leave the Shorts reel"
+                        >
+                          <X size={14} /> Exit Shorts
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   <div className="yt-tv-shorts-meta-overlay">
                     <div className="yt-tv-shorts-meta-channel">
                       {channelAvatars[shortsCache[activeShortIdx].channelId || ""] ? (
@@ -2946,7 +3640,7 @@ export default function YouTubeTV() {
       {/* Footer */}
       <footer className="yt-tv-footer">
         <span>YouTube TV · Live Streams & Durations Active · Powered Live by YouTube Data API v3</span>
-        <span>Space: Play/Pause · M: Miniplayer · H: Hide/Show Controls · C: CC · ←/→: ±10s · N/P: Next/Prev</span>
+        <span>Space: Play/Pause · M: Miniplayer · H: Hide/Show Controls · C: CC · ←/→: ±10s · N/P: Next/Prev · B/Esc: Back</span>
       </footer>
 
       {/* ============================================================= */}
@@ -3013,11 +3707,14 @@ export default function YouTubeTV() {
                 </div>
               </div>
               <iframe
+                key={`yt-player-${playingVideo.id}-${playerAttempt}`}
                 ref={iframeRef}
-                src={`https://www.youtube-nocookie.com/embed/${playingVideo.id}?autoplay=1&enablejsapi=1&rel=0&modestbranding=1${ccEnabled ? "&cc_load_policy=1" : ""}${resumeStartRef.current > 0 ? `&start=${resumeStartRef.current}` : ""}`}
+                src={`https://www.youtube-nocookie.com/embed/${playingVideo.id}?autoplay=${autoplayOnLoad ? 1 : 0}&mute=1&playsinline=1&enablejsapi=1&rel=0&modestbranding=1${ccEnabled ? "&cc_load_policy=1" : ""}${resumeStartRef.current > 0 ? `&start=${resumeStartRef.current}` : ""}`}
                 title={playingVideo.title}
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
                 allowFullScreen
+                onLoad={handleIframeLoaded}
+                onError={() => failPlayer("load", "The YouTube player could not load. Check the connection, then retry.")}
                 style={{ width: "100%", height: "100%", border: "none" }}
               />
             </div>
@@ -3129,11 +3826,28 @@ export default function YouTubeTV() {
                     {likedVideos.some((v) => v.id === playingVideo.id) ? "Liked" : "Like"}
                   </button>
 
+                  {/* Watchlist Button (persistent favourites) */}
+                  <button
+                    type="button"
+                    className="yt-tv-ctrl-btn"
+                    aria-pressed={isFav(playingVideo.id)}
+                    onClick={() => toggleFav(playingVideo)}
+                    style={{
+                      background: isFav(playingVideo.id) ? "rgba(255, 211, 77, 0.22)" : "rgba(255,255,255,0.15)",
+                      borderColor: isFav(playingVideo.id) ? "#ffd34d" : "rgba(255,255,255,0.2)",
+                      color: isFav(playingVideo.id) ? "#ffd34d" : "#fff"
+                    }}
+                  >
+                    {isFav(playingVideo.id) ? "★" : "☆"} {isFav(playingVideo.id) ? "In Watchlist" : "Watchlist"}
+                  </button>
+
                   {/* Autoplay Toggle */}
                   <button
                     type="button"
                     className="yt-tv-ctrl-btn"
-                    onClick={() => setAutoplay((a) => !a)}
+                    aria-pressed={autoplay}
+                    onClick={handleToggleAutoplay}
+                    title="Autoplay: start the next video automatically"
                     style={{
                       background: autoplay ? "rgba(30, 200, 80, 0.2)" : "rgba(255,255,255,0.15)",
                       borderColor: autoplay ? "rgba(30, 200, 80, 0.4)" : "rgba(255,255,255,0.2)",
@@ -3181,13 +3895,108 @@ export default function YouTubeTV() {
 
               {/* YouTube Embed */}
               <iframe
+                key={`yt-player-${playingVideo.id}-${playerAttempt}`}
                 ref={iframeRef}
-                src={`https://www.youtube-nocookie.com/embed/${playingVideo.id}?autoplay=1&enablejsapi=1&rel=0&modestbranding=1${ccEnabled ? "&cc_load_policy=1" : ""}${resumeStartRef.current > 0 ? `&start=${resumeStartRef.current}` : ""}`}
+                src={`https://www.youtube-nocookie.com/embed/${playingVideo.id}?autoplay=${autoplayOnLoad ? 1 : 0}&mute=1&playsinline=1&enablejsapi=1&rel=0&modestbranding=1${ccEnabled ? "&cc_load_policy=1" : ""}${resumeStartRef.current > 0 ? `&start=${resumeStartRef.current}` : ""}`}
                 title={playingVideo.title}
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
                 allowFullScreen
+                onLoad={handleIframeLoaded}
+                onError={() => failPlayer("load", "The YouTube player could not load. Check the connection, then retry.")}
                 style={{ width: "100%", height: "100%", border: "none" }}
               />
+
+              {/* Playback failure panel: the modal never stays blank on an
+                  unavailable, private or embed-blocked video. */}
+              {playerError && (
+                <div
+                  role="alert"
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    zIndex: 30,
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: "18px",
+                    padding: "0 8%",
+                    textAlign: "center",
+                    background: "rgba(0,0,0,0.9)",
+                    color: "#fff"
+                  }}
+                >
+                  <AlertTriangle size={38} color="#ff1f2d" aria-hidden="true" />
+                  <div>
+                    <h3 style={{ margin: "0 0 8px", fontSize: "17px", fontWeight: 700 }}>
+                      Video unavailable
+                    </h3>
+                    <p
+                      aria-live="polite"
+                      style={{
+                        margin: 0,
+                        maxWidth: "620px",
+                        fontSize: "13px",
+                        lineHeight: 1.5,
+                        color: "rgba(255,255,255,0.78)"
+                      }}
+                    >
+                      {playerError}
+                    </p>
+                    <p
+                      style={{
+                        margin: "10px 0 0",
+                        fontSize: "12px",
+                        color: "rgba(255,255,255,0.55)"
+                      }}
+                    >
+                      {playingVideo.channelTitle}
+                    </p>
+                  </div>
+                  <div
+                    className="yt-tv-player-cluster"
+                    style={{ flexWrap: "wrap", justifyContent: "center" }}
+                  >
+                    <button
+                      ref={retryButtonRef}
+                      type="button"
+                      className="yt-tv-ctrl-btn primary"
+                      onClick={handleRetryPlayer}
+                      title="Reload this video"
+                    >
+                      <RefreshCw size={14} /> Retry
+                    </button>
+                    <button
+                      type="button"
+                      className="yt-tv-ctrl-btn"
+                      onClick={playNextVideo}
+                      title="Skip to the next video (N)"
+                    >
+                      <SkipForward size={14} /> Next video
+                    </button>
+                    <button
+                      type="button"
+                      className="yt-tv-ctrl-btn"
+                      onClick={() => openInYouTubeApp(playingVideo.id)}
+                      title="Open in the YouTube TV app"
+                    >
+                      <Play size={14} fill="currentColor" /> Open in YouTube
+                    </button>
+                    <button
+                      type="button"
+                      className="yt-tv-ctrl-btn"
+                      onClick={() => {
+                        if (currentSessionWatchSec > 0) syncWatchRecord(playingVideo, currentSessionWatchSec);
+                        resetPlayerError();
+                        setPlayingVideo(null);
+                      }}
+                      title="Close the player (Esc)"
+                    >
+                      <X size={14} /> Close
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Elevated TV Playback Controls Bar (Always clearly elevated at bottom: 88px, completely clear of native 0-48px bar) */}
               <div
@@ -3262,6 +4071,59 @@ export default function YouTubeTV() {
 
                 {/* Separator */}
                 <div style={{ width: "1px", height: "18px", background: "rgba(255,255,255,0.2)", margin: "0 4px" }} />
+
+                {/* Mute toggle: the embed always loads muted (autoplay policy),
+                    so this is how a TV viewer turns sound on at all. */}
+                <button
+                  type="button"
+                  className="yt-tv-ctrl-btn"
+                  aria-pressed={playerMuted}
+                  onClick={toggleMute}
+                  title={playerMuted ? "Unmute (Up/Down arrows adjust volume)" : "Mute (Up/Down arrows adjust volume)"}
+                >
+                  {playerMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+                </button>
+
+                {/* Volume down */}
+                <button
+                  type="button"
+                  className="yt-tv-ctrl-btn"
+                  onClick={() => nudgeVolume(-0.1)}
+                  title="Volume down"
+                >
+                  −
+                </button>
+
+                {/* Volume slider */}
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={Math.round((playerMuted ? 0 : playerVolume) * 100)}
+                  onChange={(e) => {
+                    const next = Number(e.target.value) / 100;
+                    setAudio(next === 0, next);
+                  }}
+                  aria-label="Volume"
+                  title={`Volume ${Math.round((playerMuted ? 0 : playerVolume) * 100)}%`}
+                  style={{
+                    width: "86px",
+                    accentColor: "#ff1f2d",
+                    background: "transparent",
+                    cursor: "pointer"
+                  }}
+                />
+
+                {/* Volume up */}
+                <button
+                  type="button"
+                  className="yt-tv-ctrl-btn"
+                  onClick={() => nudgeVolume(0.1)}
+                  title="Volume up"
+                >
+                  +
+                </button>
 
                 {/* CC (Closed Captions) Button */}
                 <button
@@ -3385,6 +4247,22 @@ export default function YouTubeTV() {
                     fill={likedVideos.some((v) => v.id === playingVideo.id) ? "#ff3b47" : "none"}
                   />
                   <span>{likedVideos.some((v) => v.id === playingVideo.id) ? "Liked" : "Like"}</span>
+                </button>
+
+                {/* Watchlist Button in Main Cluster (persistent favourites) */}
+                <button
+                  type="button"
+                  className="yt-tv-ctrl-btn"
+                  aria-pressed={isFav(playingVideo.id)}
+                  onClick={() => toggleFav(playingVideo)}
+                  title="Add to or remove from your Watchlist"
+                  style={{
+                    background: isFav(playingVideo.id) ? "rgba(255, 211, 77, 0.22)" : "rgba(255,255,255,0.15)",
+                    borderColor: isFav(playingVideo.id) ? "#ffd34d" : "rgba(255,255,255,0.2)",
+                    color: isFav(playingVideo.id) ? "#ffd34d" : "#fff"
+                  }}
+                >
+                  <span>{isFav(playingVideo.id) ? "★ In Watchlist" : "☆ Watchlist"}</span>
                 </button>
               </div>
             </div>

@@ -364,3 +364,54 @@ export async function installRepoFromUrl(url: string): Promise<CustomRepo> {
 export function removeCustomRepo(url: string) {
   saveCustomRepos(loadCustomRepos().filter((r) => r.url !== url));
 }
+
+// Curated bootstrap set: the three manifests verified to resolve. CSX is
+// served from builds/CS.json (the builds/CS.jsonb variant 404s), so that is
+// the URL pinned here.
+export interface CuratedRepo {
+  name: string;
+  url: string;
+}
+
+export const CURATED_REPOS: CuratedRepo[] = [
+  {
+    name: "Official CloudStream Repository",
+    url: "https://raw.githubusercontent.com/recloudstream/extensions/master/repo.json",
+  },
+  {
+    name: "CSX",
+    url: "https://raw.githubusercontent.com/SaurabhKaperwan/CSX/builds/CS.json",
+  },
+  {
+    name: "Indflix",
+    url: "https://raw.githubusercontent.com/dipender98/Indflix/builds/repo.json",
+  },
+];
+
+export interface BootstrapReport {
+  repos: CustomRepo[];
+  failed: { name: string; error: string }[];
+}
+
+// Installs (or refreshes) the curated set through the same
+// installRepoFromUrl path a user-typed URL takes, so parsing, dedupe by URL
+// and persistence stay in one place.
+//
+// Never touches the disabled-plugin set: a bootstrap must not flip anything
+// the user has toggled. Custom repos are preserved — installRepoFromUrl
+// prepends the fetched repo and keeps every other entry — and the dedupe
+// below means a curated URL already present is still refreshed to its
+// latest manifest rather than duplicated. Metadata only: .cs3 plugins are
+// Android-side and open through the existing CloudStream bridge.
+export async function bootstrapCuratedRepos(): Promise<BootstrapReport> {
+  const installed: CustomRepo[] = [];
+  const failed: { name: string; error: string }[] = [];
+  for (const entry of CURATED_REPOS) {
+    try {
+      installed.push(await installRepoFromUrl(entry.url));
+    } catch (e) {
+      failed.push({ name: entry.name, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  return { repos: installed, failed };
+}

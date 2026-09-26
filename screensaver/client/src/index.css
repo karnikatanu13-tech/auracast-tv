@@ -350,7 +350,16 @@ h1 span { color: var(--lime); }
 .tv-nav-brand b { font-weight: 650; }
 .tv-nav-orb { display: grid; width: 31px; height: 31px; place-items: center; border: 1px solid rgba(255,255,255,.42); border-radius: 50%; color: #fff; background: rgba(255,255,255,.08); box-shadow: 0 0 25px rgba(255,255,255,.25); }
 .tv-nav-links { display: flex; align-items: center; gap: 9px; }
-.tv-nav-links button, .tv-nav-actions button { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 12px; border: 1px solid transparent; border-radius: 999px; color: rgba(255,255,255,.62); background: transparent; font-size: 11px; cursor: pointer; transition: color .18s ease, background .18s ease, border-color .18s ease, transform .18s var(--ease); }
+/* The icon and the title are one flex line, so the button is the centring box for
+   both: `justify-content` parks the pair, and symmetric padding keeps the pair
+   optically centred instead of nudged by a 1px asymmetry. `white-space: nowrap`
+   is the overlap guard — the tab title is a bare text node, i.e. an anonymous flex
+   item, so it cannot be given its own `flex-shrink: 0`. Without nowrap its
+   min-content width collapses to the widest syllable, the anonymous item shrinks
+   under the fixed-width icon, and the glyphs spill across the padding and into the
+   icon. nowrap makes min-content == max-content, so the run is unshrinkable and
+   the gap between icon and label is always the declared one. */
+.tv-nav-links button, .tv-nav-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 34px; padding: 0 12px; border: 1px solid transparent; border-radius: 999px; color: rgba(255,255,255,.62); background: transparent; font-size: 11px; text-align: center; white-space: nowrap; cursor: pointer; transition: color .18s ease, background .18s ease, border-color .18s ease, transform .18s var(--ease); }
 .tv-nav-links button:hover, .tv-nav-links button.is-active { color: #fff; background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.12); }
 .tv-nav-links button:active, .tv-nav-actions button:active, .tv-primary:active, .tv-secondary:active { transform: scale(.96); }
 .tv-nav-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
@@ -407,7 +416,16 @@ h1 span { color: var(--lime); }
   .tv-nav, .tv-hero, .tv-rails, .tv-home-footer { width: calc(100% - 38px); }
   .tv-nav { gap: 12px; }
   .tv-nav-brand { min-width: auto; }
-  .tv-nav-links button { padding: 0 7px; font-size: 0; }
+  /* The tab titles stay. This rule used to zero the font-size and drop to bare
+     glyphs, which contradicted the nav's own stated contract further down ("the
+     labels are never dropped: an unlabelled glyph is exactly what this treatment
+     exists to prevent") and left the tab row with nothing to show at TV widths
+     that land under 900px. Under .tv-scale-frame the canvas is already
+     222.222vw, so the logical row has room to spare; the tab row is the element
+     designed to give way, and it carries the `overflow: clip` backstop plus the
+     drop-the-5th-tab rule at 560px. Padding tightens symmetrically so the
+     icon+title pair stays balanced. */
+  .tv-nav-links button { padding: 0 11px; }
   .tv-nav-links button svg { width: 17px; height: 17px; }
   .tv-hero-copy { width: 78%; padding-left: 0; }
   .tv-hero h1 { font-size: clamp(3.8rem, 12vw, 6rem); }
@@ -1587,8 +1605,11 @@ button:focus-visible, input:focus-visible { outline: 2px solid #fff; outline-off
 .glass-tv-app { position: relative; width: 100vw; height: 100svh; overflow: hidden; color: #fff; background: #050505; isolation: isolate; }
 .glass-video-background { position: absolute; inset: 0; z-index: -2; background: #161522; }
 .glass-video-background video, .glass-video-background iframe { width: 100%; height: 100%; display: block; border: 0; object-fit: cover; }
-.glass-video-shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(19,18,31,.97) 0%, rgba(19,18,31,.77) 26%, rgba(19,18,31,.25) 62%, rgba(19,18,31,.35) 100%), linear-gradient(0deg, rgba(18,17,29,.55), transparent 55%); backdrop-filter: blur(1px); }
-.glass-tv-app::after { content: ""; position: absolute; z-index: -1; inset: 0; pointer-events: none; background: radial-gradient(circle at 74% 45%, transparent 0, rgba(18,17,29,.13) 40%, rgba(18,17,29,.45) 100%); }
+.glass-video-shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(19,18,31,.97) 0%, rgba(19,18,31,.77) 26%, rgba(19,18,31,.25) 62%, rgba(19,18,31,.35) 100%), linear-gradient(0deg, rgba(18,17,29,.55), transparent 55%); opacity: 0; pointer-events: none; transition: opacity .25s ease; backdrop-filter: blur(1px); }
+.menu-is-open .glass-video-shade { opacity: 1; }
+.glass-tv-app::after { content: ""; position: absolute; z-index: -1; inset: 0; opacity: 0; pointer-events: none; background: radial-gradient(circle at 74% 45%, transparent 0, rgba(18,17,29,.13) 40%, rgba(18,17,29,.45) 100%); transition: opacity .25s ease; }
+.menu-is-open::after { opacity: 1; }
+body.live-tv-menu-open { overflow: hidden; }
 
 .glass-top-nav { position: absolute; z-index: 8; top: 0; right: 0; left: 0; display: flex; align-items: center; gap: 13px; height: 76px; padding: 0 clamp(22px, 4vw, 66px); background: linear-gradient(180deg, rgba(10,10,18,.48), transparent); }
 .glass-wordmark { display: flex; align-items: center; gap: 8px; color: rgba(255,255,255,.86); font-size: 12px; font-weight: 700; letter-spacing: .16em; }.glass-wordmark b { color: rgba(255,255,255,.42); font-weight: 500; }.glass-live-dot { width: 6px; height: 6px; border-radius: 50%; background: #fff; box-shadow: 0 0 14px #fff; }.glass-nav-spacer { flex: 1; }.glass-clock { color: rgba(255,255,255,.72); font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -1629,8 +1650,18 @@ button:focus-visible, input:focus-visible { outline: 2px solid #fff; outline-off
 
 
 /* Settings drawer and guide motion */
-.glass-settings-drawer { position: absolute; z-index: 12; top: 88px; right: 26px; width: min(350px, calc(100vw - 40px)); padding: 20px; border: 1px solid rgba(255,255,255,.26); border-radius: 16px; color: #fff; background: rgba(14,14,14,.84); box-shadow: inset 0 1px rgba(255,255,255,.24), 0 24px 70px rgba(0,0,0,.55); backdrop-filter: blur(30px); opacity: 0; pointer-events: none; transform: translateY(-12px) scale(.98); transition: opacity .24s ease, transform .24s ease; }
-.settings-is-open .glass-settings-drawer { opacity: 1; pointer-events: auto; transform: translateY(0) scale(1); }
+.glass-settings-drawer { position: absolute; z-index: 12; top: 88px; right: 26px; width: min(350px, calc(100vw - 40px)); max-height: calc(100% - 116px); overflow-y: auto; padding: 20px; border: 1px solid rgba(255,255,255,.26); border-radius: 16px; color: #fff; background: rgba(14,14,14,.84); box-shadow: inset 0 1px rgba(255,255,255,.24), 0 24px 70px rgba(0,0,0,.55); backdrop-filter: blur(30px); opacity: 0; pointer-events: none; transform: translateY(-12px) scale(.98); transition: opacity .24s ease, transform .24s ease; }
+/* Open state is driven by .is-open on the drawer itself, not by an ancestor
+   class: a descendant selector silently stops applying the moment the drawer
+   is re-parented, which left the panel mounted but non-interactive. */
+.glass-settings-drawer.is-open { opacity: 1; pointer-events: auto; transform: translateY(0) scale(1); }
+/* Dismiss layer. Only rendered while the drawer is open, so it can never
+   intercept guide clicks in the closed state. */
+.glass-settings-backdrop { position: absolute; z-index: 11; inset: 0; background: rgba(0,0,0,.28); cursor: pointer; }
+/* Focus must be visible: this UI is driven by a remote, and the drawer moves
+   focus programmatically on open, which :focus-visible deliberately ignores.
+   Plain :focus is used so the current control is always indicated. */
+.glass-settings-drawer :is(button, select, a):focus { outline: 2px solid #fff; outline-offset: 2px; border-radius: 6px; }
 .glass-settings-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }.glass-settings-head h2 { margin: 5px 0 0; font-size: 23px; letter-spacing: -.05em; }.glass-settings-close { width: 30px; height: 30px; border: 1px solid rgba(255,255,255,.22); border-radius: 50%; color: #fff; background: rgba(255,255,255,.1); cursor: pointer; font-size: 20px; line-height: 1; }.glass-setting-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 58px; padding: 12px 0; border: 0; border-top: 1px solid rgba(255,255,255,.13); color: #fff; background: transparent; text-align: left; }.glass-setting-row span { display: flex; flex-direction: column; gap: 5px; }.glass-setting-row b { font-size: 11px; font-weight: 600; }.glass-setting-row small { color: rgba(255,255,255,.48); font-size: 9px; }.glass-setting-row select { min-width: 88px; padding: 7px 8px; border: 1px solid rgba(255,255,255,.25); border-radius: 7px; color: #fff; background: #171717; font-size: 10px; }.glass-setting-toggle { cursor: pointer; }.glass-setting-toggle i { position: relative; width: 30px; height: 17px; flex: 0 0 30px; border-radius: 20px; background: rgba(255,255,255,.2); transition: .2s ease; }.glass-setting-toggle i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 11px; height: 11px; border-radius: 50%; background: #fff; transition: .2s ease; }.glass-setting-toggle i.is-on { background: #fff; }.glass-setting-toggle i.is-on::after { left: 16px; background: #000; }.glass-settings-hint { margin: 16px 0 0; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.13); color: rgba(255,255,255,.48); font-size: 9px; line-height: 1.6; }.glass-settings-hint b { color: #fff; font-weight: 600; }
 .category-swap { animation: category-arrive .34s cubic-bezier(.2,.75,.25,1) both; }.category-swap .glass-channel-card { animation: channel-card-arrive .3s both; }.category-swap .glass-channel-card:nth-child(2) { animation-delay: .025s; }.category-swap .glass-channel-card:nth-child(3) { animation-delay: .05s; }.category-swap .glass-channel-card:nth-child(4) { animation-delay: .075s; }.category-swap .glass-channel-card:nth-child(5) { animation-delay: .1s; }
 @keyframes category-arrive { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: translateX(0); } } @keyframes channel-card-arrive { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
@@ -2731,195 +2762,544 @@ html, body, #root {
   }
 }
 
-.tv-home :is(.tv-nav-brand, .tv-nav-links button, .tv-subnav-title, .tv-subnav button) {
-  color: #fff;
-  font-weight: 650;
-}
-.tv-home :is(.tv-nav-brand, .tv-nav-links button) { font-size: 21px; }
-.tv-home :is(.tv-subnav-title, .tv-subnav button) { font-size: 15px; }
-.tv-home :is(.tv-hero-kicker, .tv-meta, .tv-meta-pill) {
-  color: #fff;
-  font-size: 16px;
-  font-weight: 650;
-}
-.tv-home .tv-hero h1 {
-  max-width: 12ch;
-  font-size: clamp(4.2rem, 5.8vw, 6.6rem);
-  font-weight: 650;
-  letter-spacing: -.04em;
-  text-shadow: 0 3px 18px rgba(0,0,0,.72);
-}
-.tv-home .tv-hero p {
-  max-width: 48ch;
-  color: #f5f5f5;
-  font-size: 19px;
-  font-weight: 500;
-  line-height: 1.55;
-  text-shadow: 0 2px 10px rgba(0,0,0,.7);
-}
-.tv-home :is(.tv-primary, .tv-secondary) {
-  font-size: 16px;
-  font-weight: 700;
-}
-.tv-home :is(.tv-rail-head h2, .tv-platforms h2) {
-  color: #fff;
-  font-size: 23px;
-  font-weight: 700;
-}
-.tv-home :is(.tv-rail-head div, .tv-section-overline, .tv-platforms-hint) {
-  color: #e8e8e8;
-  font-size: 14px;
-  font-weight: 550;
-}
-.tv-home .tv-content-card strong {
-  color: #fff;
-  font-size: 17px;
-  font-weight: 650;
-}
-.tv-home .tv-content-card > span:last-child {
-  color: #e6e6e6;
-  font-size: 14px;
-  font-weight: 550;
-}
-.tv-home .tv-platform-mark { font-size: 24px; font-weight: 700; }
-.tv-home .tv-platform-caption { color: #f1f1f1; font-size: 14px; font-weight: 550; }
 
-.yt-tv-page :is(.yt-tv-brand, .yt-tv-nav button, .yt-tv-format-row button) {
-  color: #fff;
-  font-size: 17px;
-  font-weight: 650;
-}
-.yt-tv-page :is(.yt-tv-kicker, .yt-tv-hero-counter) {
-  color: #fff;
-  font-size: 15px;
-  font-weight: 700;
-}
-.yt-tv-page .yt-tv-hero h1 {
-  max-width: 24ch;
-  font-size: clamp(1.9rem, 2.9vw, 2.8rem);
-  font-weight: 750;
-  letter-spacing: -.02em;
-  text-shadow: 0 3px 16px rgba(0,0,0,.9);
-}
-.yt-tv-page .yt-tv-hero p {
-  max-width: 62ch;
-  color: #f5f5f5;
-  font-size: 17px;
-  font-weight: 500;
-  text-shadow: 0 2px 10px rgba(0,0,0,.9);
-}
-.yt-tv-page :is(.yt-tv-watch, .yt-tv-add) { font-size: 16px; font-weight: 700; }
-.yt-tv-page :is(.yt-tv-section-head h2, .yt-tv-shorts-panel-head h2) {
-  color: #fff;
-  font-size: 22px;
-  font-weight: 700;
-}
-.yt-tv-page .yt-tv-section-head button { color: #f4f4f4; font-size: 15px; font-weight: 650; }
-.yt-tv-page :is(.yt-tv-video-title, .yt-tv-card strong) { color: #fff; font-size: 17px; font-weight: 650; }
-.yt-tv-page :is(.yt-tv-card-meta, .yt-tv-portrait-meta) { color: #ededed; }
-.yt-tv-page :is(.yt-tv-channel-name, .yt-tv-meta-details, .yt-tv-card > span, .yt-tv-portrait-sub) {
-  color: #e6e6e6;
-  font-size: 15px;
-  font-weight: 550;
-}
-.yt-tv-page :is(.yt-tv-short-card strong) { color: #fff; font-size: 15px; font-weight: 650; }
-.yt-tv-page .yt-tv-short-card small { color: #e6e6e6; font-size: 13px; font-weight: 550; }
-
-.cs-page :is(.cs-rail h3, .cs-details-hero h1, .cs-title b) {
-  color: #fff;
-  font-weight: 700;
-}
-.cs-page :is(.cs-rail h3, .cs-title b) { font-size: 21px; }
-.cs-page .cs-details-hero h1 { max-width: 18ch; font-size: clamp(30px, 4vw, 48px); }
-.cs-page :is(.cs-card b, .cs-stream-title, .cs-title small) { color: #fff; font-size: 16px; font-weight: 600; }
-.cs-page :is(.cs-card small, .cs-stream-meta, .cs-hint, .cs-cast) { color: #e4e4e4; font-size: 15px; font-weight: 500; }
-.cs-page :is(.cs-tab, .cs-file-row button, .cs-chip, .cs-toggle, .cs-history button) { font-size: 16px; font-weight: 700; }
-
-.glass-tv-app :is(.glass-wordmark, .glass-clock, .glass-back-home, .glass-language-item > span:not(.glass-language-icon), .glass-category-item b, .glass-channel-main b) {
-  color: #fff;
-  font-size: 16px;
-  font-weight: 600;
-}
-.glass-tv-app :is(.glass-section-label, .glass-overline, .glass-channel-main small, .glass-channel-main em, .glass-list-note, .glass-empty-state) {
-  color: #e6e6e6;
-  font-size: 13px;
-  font-weight: 550;
-}
-.glass-tv-app :is(.glass-empty-state strong, .glass-now-playing h2) { color: #fff; font-weight: 700; }
-.glass-tv-app :is(.glass-channel-controls button, .glass-play-button) { font-weight: 700; }
-.glass-tv-app :is(.glass-footer-hint, .glass-channel-controls small) { color: #e0e0e0; font-size: 12px; font-weight: 550; }
-
-.tv-scale-frame > .splash-screen :is(.overline, .underline, .splash-header, .splash-footer, .enter-button) {
-  color: #f5f5f5;
-  font-size: 15px;
-  font-weight: 650;
-}
-.tv-scale-frame > .splash-screen h1 { font-weight: 750; text-shadow: 0 4px 22px rgba(0,0,0,.7); }
-
-/* TV readability: keep image color bright, place darkness only behind text and controls. */
-.tv-home .tv-home-shade {
-  background: linear-gradient(90deg, rgba(0,0,0,.84) 0%, rgba(0,0,0,.48) 31%, rgba(0,0,0,.08) 62%, rgba(0,0,0,.2) 100%), linear-gradient(180deg, rgba(0,0,0,.52) 0%, transparent 22%, transparent 68%, rgba(0,0,0,.72) 100%);
-}
-.tv-home .tv-nav,
-.tv-home .tv-subnav {
-  background: linear-gradient(180deg, rgba(0,0,0,.86), rgba(0,0,0,.52));
-  border-color: rgba(255,255,255,.18);
-}
-.tv-home .tv-hero-copy {
-  position: relative;
-  isolation: isolate;
-}
-.tv-home .tv-hero-copy::before {
-  z-index: -1;
-  top: 8%;
-  left: -13%;
-  width: 116%;
-  height: 84%;
-  background: radial-gradient(ellipse at 35% 50%, rgba(0,0,0,.82) 0%, rgba(0,0,0,.5) 48%, transparent 82%);
-  filter: blur(16px);
-}
-.tv-home .tv-hero :is(.tv-hero-kicker, .tv-meta, .tv-hero p, .tv-hero-cue),
-.tv-home :is(.tv-rail-head h2, .tv-rail-head div, .tv-section-overline, .tv-platforms-hint, .tv-home-footer) {
-  text-shadow: 0 2px 10px rgba(0,0,0,.92), 0 1px 2px rgba(0,0,0,.8);
-}
-.tv-home .tv-content-card,
-.tv-home .tv-platform-tile {
-  background: linear-gradient(180deg, rgba(0,0,0,.08) 0%, rgba(0,0,0,.76) 100%);
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,.18), 0 8px 22px rgba(0,0,0,.28);
-}
-.tv-home .tv-content-card :is(strong, > span:last-child),
-.tv-home .tv-platform-tile :is(.tv-platform-mark, .tv-platform-caption) {
-  position: relative;
-  z-index: 2;
-  text-shadow: 0 2px 9px rgba(0,0,0,.96);
-}
-.tv-home .tv-card-image::after {
-  background: linear-gradient(180deg, transparent 48%, rgba(0,0,0,.48) 100%);
-}
-.tv-home :is(.tv-primary, .tv-secondary, .tv-nav-links button, .tv-nav-actions button, .tv-subnav button) {
-  box-shadow: 0 2px 12px rgba(0,0,0,.58), inset 0 1px 0 rgba(255,255,255,.22);
-}
-
-.yt-tv-page .yt-tv-hero::before {
-  content: "";
-  position: absolute;
+.rmt-overlay {
+  z-index: 120;
+  background: #000000c7;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  place-items: center;
+  padding: clamp(18px, 4vw, 60px);
+  position: fixed;
   inset: 0;
-  z-index: 0;
-  background: linear-gradient(90deg, rgba(0,0,0,.84) 0%, rgba(0,0,0,.38) 46%, transparent 78%), linear-gradient(0deg, rgba(0,0,0,.72), transparent 68%);
-  pointer-events: none;
+  display: grid;
 }
-.yt-tv-page .yt-tv-hero-copy,
-.yt-tv-page .yt-tv-hero-progress,
-.yt-tv-page .yt-tv-hero-nav-btn { z-index: 2; }
-.yt-tv-page .yt-tv-hero :is(.yt-tv-kicker, .yt-tv-hero h1, .yt-tv-hero p, .yt-tv-hero-counter) { text-shadow: 0 2px 12px rgba(0,0,0,.96), 0 1px 3px #000; }
-.yt-tv-page .yt-tv-section-head,
-.yt-tv-page .yt-tv-shorts-panel-head { text-shadow: 0 2px 10px rgba(0,0,0,.9); }
-.yt-tv-page :is(.yt-tv-card, .yt-tv-short-card, .yt-tv-portrait-short-card) { text-shadow: 0 2px 9px rgba(0,0,0,.92); }
-.yt-tv-page :is(.yt-tv-card > span, .yt-tv-channel-name, .yt-tv-meta-details, .yt-tv-portrait-sub, .yt-tv-short-card small) { color: #f0f0f0; }
-.yt-tv-page :is(.yt-tv-format-row button, .yt-tv-section-head button, .yt-tv-actions button, .yt-tv-nav button) { text-shadow: 0 2px 8px rgba(0,0,0,.9); }
+.rmt-panel {
+  color: #fff;
+  background: #050505f2;
+  border: 1px solid #ffffff2e;
+  border-radius: 22px;
+  box-shadow: 0 30px 90px #000000d9;
+  max-width: 860px;
+  width: 100%;
+  max-height: 100%;
+  overflow-y: auto;
+  animation: rmt-in 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes rmt-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+}
+.rmt-head {
+  align-items: center;
+  gap: 14px;
+  border-bottom: 1px solid #ffffff1f;
+  padding: 18px clamp(16px, 3vw, 28px);
+  display: flex;
+}
+.rmt-title {
+  letter-spacing: -0.02em;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+}
+.rmt-close {
+  margin-left: auto;
+}
+.rmt-body {
+  flex-direction: column;
+  gap: 26px;
+  padding: clamp(16px, 3vw, 28px);
+  display: flex;
+}
+.rmt-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.rmt-subhead {
+  color: #ffffff8c;
+  letter-spacing: 0.08em;
+  margin: 0;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+.rmt-dpad {
+  display: grid;
+  grid-template-columns: repeat(3, 62px);
+  grid-template-rows: repeat(3, 62px);
+  gap: 6px;
+  justify-content: start;
+}
+.rmt-dpad-key {
+  color: #fff;
+  cursor: pointer;
+  background: #ffffff14;
+  border: 1px solid #ffffff40;
+  border-radius: 16px;
+  font-size: 15px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  transition: transform 0.14s, background 0.14s;
+}
+.rmt-dpad-key:hover {
+  background: #ffffff24;
+}
+.rmt-dpad-ok {
+  color: #000;
+  background: #fff;
+  border-color: #fff;
+  font-size: 14px;
+}
+.rmt-dpad-ok:hover {
+  background: #f0f0f0;
+}
+.rmt-dpad-up {
+  grid-area: 1 / 2;
+}
+.rmt-dpad-left {
+  grid-area: 2 / 1;
+}
+.rmt-dpad-ok {
+  grid-area: 2 / 2;
+  border-radius: 50%;
+}
+.rmt-dpad-right {
+  grid-area: 2 / 3;
+}
+.rmt-dpad-down {
+  grid-area: 3 / 2;
+}
+.rmt-legend {
+  color: #ffffff8c;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 11px;
+  line-height: 1.7;
+}
+.rmt-row {
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+}
+.rmt-key {
+  color: #fff;
+  cursor: pointer;
+  background: #ffffff14;
+  border: 1px solid #ffffff47;
+  border-radius: 999px;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 14px;
+  display: inline-flex;
+}
+.rmt-key:hover {
+  background: #ffffff24;
+}
+.rmt-key-glyph {
+  font-size: 13px;
+  line-height: 1;
+}
+.rmt-key-label {
+  font-size: 11px;
+  font-weight: 700;
+}
+.rmt-key-keys {
+  color: #000;
+  background: #fff;
+  border-radius: 999px;
+  padding: 2px 7px;
+  font-size: 9px;
+  font-weight: 800;
+}
+.rmt-chip {
+  color: #fff;
+  cursor: pointer;
+  background: #ffffff14;
+  border: 1px solid #ffffff47;
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.rmt-chip:hover {
+  background: #ffffff24;
+}
+.rmt-service {
+  color: #fff;
+  cursor: pointer;
+  background: #ffffff0f;
+  border: 1px solid #fff3;
+  border-radius: 999px;
+  padding: 9px 18px;
+  font-size: 12px;
+  font-weight: 800;
+  position: relative;
+}
+.rmt-service-0 {
+  color: #ff8a5c;
+  border-color: #ff8a5c73;
+}
+.rmt-service-1 {
+  color: #ffd75e;
+  border-color: #ffd75e73;
+}
+.rmt-service-2 {
+  color: #35d07f;
+  border-color: #35d07f73;
+}
+.rmt-service-3 {
+  color: #4fb8ff;
+  border-color: #4fb8ff73;
+}
+.rmt-service-4 {
+  color: #c79bff;
+  border-color: #c79bff73;
+}
+.rmt-service.is-active {
+  color: #000;
+  background: #fff;
+  border-color: #fff;
+}
+.rmt-foot {
+  border-top: 1px solid #ffffff1f;
+  padding: 14px clamp(16px, 3vw, 28px);
+}
+.rmt-hint {
+  color: #ffffff8c;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.rmt-panel :is(.rmt-close, .rmt-chip, .rmt-key, .rmt-dpad-key, .rmt-service):focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 4px;
+  box-shadow: 0 0 0 6px rgba(0, 0, 0, 0.72);
+}
+.rmt-panel :is(.rmt-chip, .rmt-key, .rmt-dpad-key, .rmt-service) {
+  transition: transform 0.14s;
+}
+.rmt-panel :is(.rmt-chip, .rmt-key, .rmt-dpad-key, .rmt-service):active {
+  transform: scale(0.96);
+}
+@media (prefers-reduced-motion: reduce) {
+  .rmt-panel {
+    animation: none;
+  }
+  .rmt-panel :is(.rmt-chip, .rmt-key, .rmt-dpad-key, .rmt-service) {
+    transition-duration: 0.01ms;
+  }
+}
 
-.cs-page .cs-backdrop { opacity: .3; filter: brightness(.72) saturate(1.1); }
-.cs-page :is(.cs-rail h3, .cs-details-hero h1, .cs-details-hero p, .cs-meta-line, .cs-hint) { text-shadow: 0 2px 12px rgba(0,0,0,.95), 0 1px 3px #000; }
-.cs-page :is(.cs-card, .cs-stream-row, .cs-repo, .cs-tabs, .cs-file-row) { background: linear-gradient(180deg, rgba(0,0,0,.12), rgba(0,0,0,.78)); }
-.cs-page :is(.cs-card small, .cs-stream-meta, .cs-repo small, .cs-tab, .cs-cast) { color: #f0f0f0; text-shadow: 0 2px 8px rgba(0,0,0,.9); }
+/* TVHome navbar: brand left, primary tabs centred, quick actions right.
 
+   The tabs are held dead centre by equal `1fr` shoulders, so their position does not
+   depend on how wide the brand or the action row happens to measure. `.tv-nav-start`
+   is a semantics-free wrapper, so `display: contents` promotes the brand and the tab
+   row to grid items; engines without it keep the flex fallback below and degrade to
+   brand/tabs left, actions right.
+
+   No overflow is structural, not a breakpoint guess. The shoulders are floored at
+   `min-content` so the brand and the action row keep their size, the centre track is
+   `minmax(0, max-content)` so it is the only thing that gives way, and the tab row
+   clips at a 14px margin — enough that the 4px focus ring at 5px offset still draws.
+   The brand ellipsises its wordmark rather than pushing, and `overflow: hidden` is
+   never put on a box that carries a focus ring. The .45 scale, the 70% content
+   column, the 7-column rails, the splash, YouTube and the existing contrast pass are
+   left exactly as they were. */
+.tv-home .tv-nav {
+  display: grid;
+  grid-template-columns: minmax(min-content, 1fr) minmax(0, max-content) minmax(min-content, 1fr);
+  align-items: center;
+  column-gap: 24px;
+  min-width: 0;
+}
+.tv-home .tv-nav-start {
+  display: flex;
+  align-items: center;
+  gap: 45px;
+  min-width: 0;
+}
+@supports (display: contents) {
+  .tv-home .tv-nav-start {
+    display: contents;
+  }
+  .tv-home .tv-nav-brand {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: start;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .tv-home .tv-nav-links {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: center;
+    min-width: 0;
+    /* Bounded, but the clip margin lets a 4px focus ring at 5px offset survive.
+       This is the backstop for the case where the tracks are already at zero. */
+    overflow: clip;
+    overflow-clip-margin: 14px;
+  }
+  .tv-home .tv-nav-actions {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+    margin-left: 0;
+  }
+}
+/* Truncate the wordmark, never the orb: `overflow: hidden` on the brand box would
+   also crop the orb's glow, so only the text run is allowed to ellipsise. */
+.tv-home .tv-nav-orb {
+  flex: 0 0 auto;
+}
+.tv-home .tv-nav-brand b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Focus reads as a filled control, not just a ring — the white 4px outline sits on
+   a white active pill, so the fill is what actually separates the two states. */
+.tv-home .tv-nav-links button:focus-visible:not(.is-active) {
+  color: #fff;
+  border-color: rgba(255,255,255,.24);
+  background: rgba(255,255,255,.16);
+}
+/* The underline bar predates the pill treatment and hangs ~18px below the tab, so it
+   read as a detached dash floating under the bar. The filled pill is the state. */
+.tv-scale-frame > .tv-home .tv-nav-links button.is-active::after,
+.tv-home .tv-nav-links button.is-active::after {
+  content: none;
+}
+.tv-home .tv-nav-actions .tv-action {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 999px;
+}
+.tv-home .tv-nav-actions .tv-action svg {
+  display: block;
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  max-width: none;
+  max-height: none;
+}
+.tv-home .tv-nav-actions .tv-action:focus-visible {
+  color: #fff;
+  background: rgba(255,255,255,.18);
+}
+/* Visible label for the icon-only actions. `data-tip` stays the single source of truth
+   (the same string the native `title` renders), so each action reads as a labelled
+   control at rest instead of a bare glyph that only exists in the accessibility tree.
+
+   The label sits inline beside the icon rather than in a floating chip. The nav is a
+   fixed-height bar with the subnav pinned to it, so a label that grew the button would
+   push the subnav out of alignment, and a chip hanging under a row of icons overlapped
+   its neighbours and fell off the right gutter. Widening the action row is absorbed by
+   the nav's equal `1fr` shoulders instead, so the tab row stays dead centre. */
+/* Symmetric padding, so `justify-content: center` actually centres the icon+label
+   pair. A 13px/12px split shifted the pair 0.5px left of the button's optical
+   centre, which is visible as the action row drifting off the tab row's centre. */
+.tv-home .tv-nav-actions .tv-action {
+  width: auto;
+  min-width: 44px;
+  gap: 8px;
+  padding: 0 13px;
+}
+.tv-home .tv-nav-actions .tv-action::after {
+  content: attr(data-tip);
+  position: static;
+  display: block;
+  color: inherit;
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1;
+  letter-spacing: .01em;
+  white-space: nowrap;
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  pointer-events: none;
+  transition: none;
+}
+/* The label inherits the button's colour, so the resting, hover, active and focus
+   states all read at full strength instead of needing a second pass per state. */
+.tv-home .tv-nav-actions .tv-action:focus-visible,
+.tv-home .tv-nav-actions .tv-action.is-active {
+  color: #fff;
+}
+/* The popover hangs off the right-hand action row again, anchored to the same inset
+   the nav content uses so it can never drift off-screen. Two regimes exist — the
+   scaled frame centres a 70% content column, the plain preview centres the max
+   width — so the edge is resolved once, here, and consumed in one place. */
+.tv-home {
+  --tv-nav-edge: var(--tv-gutter);
+}
+@media (min-width: 901px) {
+  .tv-home {
+    --tv-nav-edge: max(var(--tv-gutter), calc((100% - var(--tv-max-width)) / 2));
+  }
+}
+.tv-scale-frame > .tv-home {
+  --tv-nav-edge: 15%;
+}
+.tv-home .tv-search-popover {
+  top: 78px;
+  right: var(--tv-nav-edge);
+  left: auto;
+  width: 310px;
+  max-width: calc(100% - 32px);
+  transform: none;
+}
+@media (max-width: 900px) {
+  .tv-home .tv-nav-start {
+    gap: 12px;
+  }
+  .tv-home .tv-nav {
+    column-gap: 12px;
+  }
+}
+/* Graceful degradation ahead of the clip: at the width where the bar already drops
+   the bell, it also drops the least important tab rather than showing a cut row. */
+@media (max-width: 560px) {
+  .tv-home .tv-nav-links button:nth-child(n + 5) {
+    display: none;
+  }
+}
+/* Below this the labelled row genuinely stops fitting. The centre track keeps its
+   full max-content width and pushes into the `1fr` shoulders, so the wordmark and
+   the first pill cross; the row is never internally shrunk, which means
+   `overflow: clip` is not a backstop here and shedding tabs alone would only
+   trade one collision for another. The labelled treatment is therefore kept down
+   to 500px, where three tabs still clear both shoulders, and the icon-only
+   treatment takes over below that — the original behaviour restored verbatim for
+   these widths rather than a new compromise, so the narrow end is no worse than
+   it was, and every width above keeps its titles. */
+@media (max-width: 500px) {
+  .tv-nav-links button { padding: 0 7px; font-size: 0; }
+  .tv-nav-links button svg { width: 17px; height: 17px; }
+}
+/* Action labels tighten with the bar before the centred tabs are allowed to clip. The
+   labels are never dropped: an unlabelled glyph is exactly what this treatment exists
+   to prevent, so the tab row is what gives way instead (it already has a clipping
+   backstop). The bell goes at 560px, where the bar already sheds a tab. */
+@media (max-width: 900px) {
+  .tv-home .tv-nav-actions .tv-action {
+    gap: 7px;
+    padding: 0 11px;
+  }
+  .tv-home .tv-nav-actions .tv-action::after {
+    font-size: 10px;
+    letter-spacing: 0;
+  }
+}
+@media (max-width: 680px) {
+  .tv-home .tv-nav-actions .tv-action {
+    gap: 6px;
+    padding: 0 9px;
+  }
+  .tv-home .tv-nav-actions .tv-action::after {
+    font-size: 9px;
+  }
+}
+/* The label is static text, so reduced motion only has to neutralise the button's own
+   state transitions — the label never animates in or out. */
+@media (prefers-reduced-motion: reduce) {
+  .tv-home .tv-nav-actions .tv-action,
+  .tv-home .tv-nav-actions .tv-action::after {
+    transition: none;
+  }
+}
+
+/* Route/screen entrance: one quiet staggered fade across the content surfaces.
+   `transform` + `opacity` only, never a filter — the compositor animates each
+   surface instead of re-filtering its raster every frame. Under the .45 scale the
+   promoted layers raster at 0.45, so a hero or rail-sized layer stays cheap.
+   Delays are spaced wider than the durations, so at most two surfaces are live at
+   once, and the keyframe ends on `transform: none` so no layer is retained after
+   the cascade. Gated on `no-preference` rather than undone afterwards, which is
+   why reduced-motion users get the content immediately and fully opaque. */
+@keyframes tv-surface-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tv-home .tv-hero {
+    animation: tv-surface-in 340ms var(--ease) 40ms both;
+  }
+  .tv-home .tv-platforms {
+    animation: tv-surface-in 340ms var(--ease) 130ms both;
+  }
+  .tv-home .tv-rail:nth-child(1) {
+    animation: tv-surface-in 360ms var(--ease) 200ms both;
+  }
+  .tv-home .tv-rail:nth-child(2) {
+    animation: tv-surface-in 360ms var(--ease) 310ms both;
+  }
+  .tv-home .tv-rail:nth-child(3) {
+    animation: tv-surface-in 360ms var(--ease) 420ms both;
+  }
+  .tv-home .tv-rail:nth-child(4) {
+    animation: tv-surface-in 360ms var(--ease) 530ms both;
+  }
+  .tv-home .tv-rail {
+    animation: tv-surface-in 360ms var(--ease) 640ms both;
+  }
+  .tv-home .tv-home-footer {
+    animation: tv-surface-in 300ms var(--ease) 740ms both;
+  }
+}
+/* No permanent compositor layer is held for the entrance surfaces. */
+.tv-home :is(.tv-hero, .tv-platforms, .tv-rail, .tv-home-footer) {
+  will-change: auto;
+}
+
+/* Perf: the hero backdrop is a fixed, full-frame surface. Colour-grading it with a
+   filter is cheap while it sits still, but cross-fading it with a transform forced a
+   re-raster — and a re-run of that filter — across the whole frame on every frame of
+   the slide. The crossfade is now opacity-only, so the compositor just blends two
+   already-filtered textures and the resting `scale(1.025)` is what gets rastered. */
+@keyframes tv-home-bg-reveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tv-home .tv-home-bg-current {
+    animation: none;
+  }
+  .tv-home .tv-home-bg-next {
+    animation: tv-home-bg-reveal 620ms var(--ease) both;
+  }
+  .tv-home .tv-home-bg-next.tv-slide-left,
+  .tv-home .tv-home-bg-next.tv-slide-right {
+    animation-name: tv-home-bg-reveal;
+  }
+}
